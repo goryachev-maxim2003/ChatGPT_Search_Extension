@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
-  "name": "GLINT",
-  "version": "1.0.0",
+  "name": "AI Browser Assistant",
+  "version": "1.0.1",
   "description": "Боковая AI-панель (ChatGPT, Claude, Gemini, GigaChat) для любого сайта и поиска в Яндекс Браузере.",
   "background": {
     "service_worker": "src/background/worker.js"
@@ -12,7 +12,7 @@
     "128": "assets/icons/icon128.png"
   },
   "action": {
-    "default_title": "GLINT — открыть панель (Alt+G)",
+    "default_title": "AI Browser Assistant — открыть панель (Alt+G)",
     "default_icon": {
       "16": "assets/icons/icon16.png",
       "48": "assets/icons/icon48.png",
@@ -25,7 +25,7 @@
         "default": "Alt+G",
         "mac": "Alt+G"
       },
-      "description": "Открыть или свернуть боковую панель GLINT"
+      "description": "Открыть или свернуть боковую панель AI Browser Assistant"
     }
   },
   "content_scripts": [
