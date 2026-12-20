@@ -1,9 +1,8 @@
 (() => {
   'use strict';
-  if (window.__aiBrowserAssistantLoaded) return;
-  window.__aiBrowserAssistantLoaded = true;
+  if (window.__velaContentLoaded) return;
+  window.__velaContentLoaded = true;
 
-  const appName = chrome.runtime.getManifest().name;
   const google = /(^|\.)google\./.test(location.hostname);
   const yandex = /(^|\.)(ya|yandex)\./.test(location.hostname);
   const isSearchPage = () => (google || yandex) && /^\/search(?:\/|$)/.test(location.pathname);
@@ -205,15 +204,7 @@
     }
     :host([dark]) button:hover { background: #36343b; border-color: rgba(208, 188, 255, 0.44); }
     :host([dark]) button[aria-expanded="true"] { color: #381e72; background: #d0bcff; border-color: transparent; }
-    svg { color: #6750a4; flex: none; }
-    :host([dark]) button:not([aria-expanded="true"]) svg { color: #d0bcff; }
-    @media (max-width: 700px) {
-      :host(:not([floating])) button { padding: 0 9px; gap: 5px; }
-      :host(:not([floating])) .app-name {
-        max-width: 6em; white-space: normal; text-align: center;
-        font-size: 12px; line-height: 1.1; text-wrap: balance;
-      }
-    }
+    svg { color: #d0bcff; flex: none; }
     button[aria-expanded="true"] svg { color: #381e72; }
     button:focus-visible { outline: 2px solid #d0bcff; outline-offset: 2px; }
     .dot {
@@ -227,14 +218,11 @@
   `;
   const button = document.createElement('button');
   button.type = 'button';
-  button.title = 'Открыть или свернуть ' + appName + ' (Alt+G)';
+  button.title = 'Открыть / свернуть GLINT (Alt+G)';
   button.setAttribute('aria-expanded', 'false');
   const chatDot = document.createElement('span');
   chatDot.className = 'dot';
-  const label = document.createElement('span');
-  label.textContent = appName;
-  label.className = 'app-name';
-  button.append(searchIcon('assistantMark', 16), label, chatDot);
+  button.append(searchIcon('glintMark', 16), document.createTextNode('GLINT'), chatDot);
   shadow.append(css, button);
 
   let current = null;
@@ -340,7 +328,7 @@
   }
 
   function notifyGlobalState(open) {
-    try { chrome.runtime.sendMessage({ type: 'ai-browser-assistant-panel-state', open: !!open }).catch(() => {}); } catch {}
+    try { chrome.runtime.sendMessage({ type: 'glint-panel-state', open: !!open }).catch(() => {}); } catch {}
   }
 
   function hidePanel(notifyGlobal = true) {
@@ -393,7 +381,7 @@
     const host = document.createElement('div');
     const root = host.attachShadow({ mode: 'closed' });
     const frame = document.createElement('iframe');
-    frame.title = appName;
+    frame.title = 'GLINT — AI-панель';
     frame.allow = 'clipboard-write; microphone';
     frame.referrerPolicy = 'no-referrer';
 
@@ -503,9 +491,9 @@
   // Receive persistent open/close & toggle commands from background worker.
   chrome.runtime.onMessage.addListener((msg, sender) => {
     if (sender.id !== chrome.runtime.id || !msg) return;
-    if (msg.type === 'ai-browser-assistant-toggle') {
+    if (msg.type === 'vela-toggle') {
       togglePanel();
-    } else if (msg.type === 'ai-browser-assistant-set-open') {
+    } else if (msg.type === 'glint-set-open') {
       if (msg.open) {
         if (!current) show();
         else if (!current.open) showExisting(false);
@@ -571,7 +559,7 @@
     if (displayMode !== 'overlay' && isSearchPage()) {
       try {
         chrome.runtime.sendMessage({
-          type: 'ai-browser-assistant-open-search',
+          type: 'glint-open-search',
           term: query(),
           engine: google ? 'google' : 'yandex',
           results: extractResults(),

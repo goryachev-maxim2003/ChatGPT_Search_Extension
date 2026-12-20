@@ -1,6 +1,6 @@
-/* AI Browser Assistant — Pure Material Design 3 Expressive (Google Sans Flex + Roboto Flex slanted axes) */
+/* Glint — Pure Material Design 3 Expressive (Google Sans Flex + Roboto Flex slanted axes) */
 @font-face {
-  font-family: "Assistant Flex";
+  font-family: "Glint Flex";
   font-style: oblique 0deg 10deg;
   font-weight: 1 1000;
   font-stretch: 25% 151%;
@@ -10,7 +10,7 @@
 }
 
 @font-face {
-  font-family: "Assistant Flex";
+  font-family: "Glint Flex";
   font-style: oblique 0deg 10deg;
   font-weight: 200 900;
   font-stretch: 25% 151%;
@@ -38,7 +38,7 @@
 
 :root {
   color-scheme: dark;
-  --font-sans: "Assistant Flex", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --font-sans: "Glint Flex", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
   --font-mono: "Cascadia Mono", "JetBrains Mono", "Consolas", ui-monospace, monospace;
 
   /* M3 Expressive motion physics */
@@ -154,14 +154,9 @@ header {
   min-height: 38px;
 }
 .headLeft, .headRight { display: flex; align-items: center; gap: 6px; }
-.headLeft { min-width: 0; }
-.headRight, .headLeft .iconBtn { flex: none; }
 .viewTitle {
-  min-width: 0;
-  line-height: 1.12;
-  text-wrap: balance;
   font-family: var(--font-sans);
-  font-size: clamp(14px, 4.5vw, 17px);
+  font-size: 17px;
   letter-spacing: -0.015em;
   font-variation-settings: "wght" 700, "wdth" 106, "slnt" -3;
 }

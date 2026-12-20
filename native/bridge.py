@@ -1,4 +1,4 @@
-"""AI Browser Assistant local native messaging host for ChatGPT, Claude, Gemini, and GigaChat.
+"""GLINT local native messaging host for ChatGPT, Claude, Gemini, and GigaChat.
 
 One request per port; never persists conversations on disk.
 All provider credentials are encrypted in Windows DPAPI inside %LOCALAPPDATA%\\SearchGPTPanel\\account.bin.
@@ -46,7 +46,6 @@ except ImportError:  # pragma: no cover - allows offline unit tests without pywi
     win32crypt = None
     win32event = None
 
-APP_NAME = 'AI Browser Assistant'
 AUTH = 'https://auth.openai.com'
 API = 'https://api.openai.com/v1'
 TOKEN = AUTH + '/api/accounts/oauth/token'
@@ -75,7 +74,7 @@ DIRECTORY = Path(os.environ.get('LOCALAPPDATA', str(Path.home()))) / 'SearchGPTP
 ACCOUNT = DIRECTORY / 'account.bin'
 NET = requests.Session()
 NET.trust_env = False  # Never read credentials from netrc.
-NET.headers['User-Agent'] = 'AIBrowserAssistant/1.0.1'
+NET.headers['User-Agent'] = 'GlintPanel/1.0'
 EFFORTS = ('none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max')
 MAX_PAYLOAD = 2_000_000
 MAX_SYSTEM_CHARS = 18_000
@@ -150,7 +149,7 @@ def save_vault(vault):
         DIRECTORY.mkdir(exist_ok=True, parents=True)
         sealed = win32crypt.CryptProtectData(
             json.dumps(normalize_vault(vault)).encode('utf-8'),
-            APP_NAME,
+            'Search AI Panel',
             None,
             None,
             None,
@@ -376,9 +375,9 @@ def authorize_openai(vault):
             ok = isinstance(result, tuple)
             title = 'Вход выполнен' if ok else 'Вход не завершён'
             subtitle = (
-                f'Закрой эту вкладку и вернись в боковую панель {APP_NAME}.'
+                'Закрой эту вкладку и вернись в боковую панель GLINT.'
                 if ok
-                else f'Попробуй ещё раз из боковой панели {APP_NAME}.'
+                else 'Попробуй ещё раз из боковой панели GLINT.'
             )
             icon_bg = '#4F378B' if ok else 'rgba(242,184,181,.16)'
             icon_color = '#EADDFF' if ok else '#F2B8B5'
@@ -389,7 +388,7 @@ def authorize_openai(vault):
             )
             body = (
                 '<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
-                f'<title>{APP_NAME}</title>'
+                '<title>GLINT</title>'
                 '<style>'
                 '*{box-sizing:border-box}'
                 'body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;'
@@ -399,13 +398,13 @@ def authorize_openai(vault):
                 'background:' + icon_bg + ';color:' + icon_color + '}'
                 'h1{margin:0 0 8px;font-size:24px;font-weight:700;letter-spacing:-.02em;color:#F2B8E8}'
                 'p{margin:0;color:#CAC4D0;font-size:14.5px;line-height:1.5}'
-                '.brand{margin-top:24px;font-size:12px;letter-spacing:.02em;color:#938F99;font-weight:600}'
+                '.brand{margin-top:24px;font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:#938F99;font-weight:600}'
                 '</style>'
                 '<div class="card">'
                 '<div class="badge">' + icon_svg + '</div>'
                 '<h1>' + title + '</h1>'
                 '<p>' + subtitle + '</p>'
-                f'<div class="brand">{APP_NAME}</div>'
+                '<div class="brand">GLINT</div>'
                 '</div></html>'
             ).encode('utf-8')
             self.send_response(200)
@@ -434,7 +433,7 @@ def authorize_openai(vault):
             scope='openid profile email offline_access resource.invoke ' + SCOPE,
         )
         if not client:
-            args['agent_name_hint'] = APP_NAME
+            args['agent_name_hint'] = 'GLINT'
         os.startfile(AUTH + '/api/accounts/authorize?' + urlencode(args))
         deadline = time.monotonic() + 300
         while not server.result and time.monotonic() < deadline:

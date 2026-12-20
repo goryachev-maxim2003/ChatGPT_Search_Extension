@@ -1,5 +1,5 @@
 'use strict';
-// AI Browser Assistant background worker:
+// GLINT background worker:
 // Supports 3 display modes:
 //   - 'sidepanel': native chrome.sidePanel (docked beside page like Yandex Alice, zero reloads)
 //   - 'overlay':   persistent cross-tab in-page iframe sidebar
@@ -69,7 +69,7 @@ async function setDisplayMode(mode) {
     try {
       const active = await getActiveBrowserTab();
       if (active?.id && !isRestrictedUrl(active.url)) {
-        chrome.tabs.sendMessage(active.id, { type: 'ai-browser-assistant-set-open', open: false }, { frameId: 0 }).catch(() => {});
+        chrome.tabs.sendMessage(active.id, { type: 'glint-set-open', open: false }, { frameId: 0 }).catch(() => {});
       }
     } catch {}
   }
@@ -462,15 +462,15 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
     reply(sender.tab.id);
     return;
   }
-  if (message?.type === 'ai-browser-assistant-panel-state' && sender.tab) {
+  if (message?.type === 'glint-panel-state' && sender.tab) {
     setPanelOpen(!!message.open);
     return;
   }
-  if (message?.type === 'ai-browser-assistant-switch-mode' && VALID_MODES.includes(message.mode)) {
+  if (message?.type === 'glint-switch-mode' && VALID_MODES.includes(message.mode)) {
     setDisplayMode(message.mode);
     return;
   }
-  if (message?.type === 'ai-browser-assistant-open-search') {
+  if (message?.type === 'glint-open-search') {
     const payload = {
       type: 'runSearch',
       term: String(message.term || '').trim(),
@@ -513,7 +513,7 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
     reply({ handled: false });
     return;
   }
-  if (message?.type === 'ai-browser-assistant-get-context') {
+  if (message?.type === 'glint-get-context') {
     (async () => {
       const tab = Number.isInteger(message.tabId)
         ? await chrome.tabs.get(message.tabId).catch(() => null)
@@ -523,7 +523,7 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
     })().catch(() => reply(null));
     return true;
   }
-  if (message?.type === 'ai-browser-assistant-list-tabs') {
+  if (message?.type === 'glint-list-tabs') {
     (async () => {
       const active = await getActiveBrowserTab();
       const tabs = active?.windowId ? await chrome.tabs.query({ windowId: active.windowId }) : [];
@@ -538,7 +538,7 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
     })().catch(() => reply({ tabs: [] }));
     return true;
   }
-  if (message?.type === 'ai-browser-assistant-attach-tab' && Number.isInteger(message.tabId)) {
+  if (message?.type === 'glint-attach-tab' && Number.isInteger(message.tabId)) {
     (async () => {
       const tab = await chrome.tabs.get(message.tabId).catch(() => null);
       const snap = await extractTabSnapshot(tab);
@@ -546,7 +546,7 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
     })().catch(() => reply(null));
     return true;
   }
-  if (message?.type === 'ai-browser-assistant-capture-screenshot') {
+  if (message?.type === 'glint-capture-screenshot') {
     (async () => {
       const tab = await getActiveBrowserTab();
       if (!tab?.windowId || isRestrictedUrl(tab?.url)) return reply({ error: 'Открой обычный сайт, чтобы сделать скриншот.' });
@@ -576,14 +576,14 @@ chrome.action.onClicked.addListener(tab => {
       for (const port of sidePanelPorts) {
         try { port.postMessage({ type: 'closeSelf' }); } catch {}
       }
-      chrome.runtime.sendMessage({ type: 'ai-browser-assistant-close-sidepanel' }).catch(() => {});
+      chrome.runtime.sendMessage({ type: 'glint-close-sidepanel' }).catch(() => {});
       return;
     }
     try {
       chrome.sidePanel.open({ windowId: tab.windowId }).catch(() => {
         if (!isRestrictedUrl(tab.url)) {
           setPanelOpen(true);
-          ensureAndSend(tab.id, tab.url, { type: 'ai-browser-assistant-set-open', open: true });
+          ensureAndSend(tab.id, tab.url, { type: 'glint-set-open', open: true });
         }
       });
       return;
@@ -600,7 +600,7 @@ chrome.action.onClicked.addListener(tab => {
     await ensureState();
     const nextOpen = !panelOpen;
     await setPanelOpen(nextOpen);
-    await ensureAndSend(tab.id, tab.url, { type: 'ai-browser-assistant-set-open', open: nextOpen });
+    await ensureAndSend(tab.id, tab.url, { type: 'glint-set-open', open: nextOpen });
   })();
 });
 
@@ -613,7 +613,7 @@ chrome.tabs.onActivated.addListener(async ({ tabId }) => {
       await broadcastContextToStandalone(tab);
     }
     if (displayMode === 'overlay' && !isRestrictedUrl(tab.url)) {
-      await ensureAndSend(tab.id, tab.url, { type: 'ai-browser-assistant-set-open', open: panelOpen });
+      await ensureAndSend(tab.id, tab.url, { type: 'glint-set-open', open: panelOpen });
     }
   } catch {}
 });
@@ -626,6 +626,6 @@ chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
     scheduleBroadcastContext(tab);
   }
   if (displayMode === 'overlay' && panelOpen && changeInfo.status === 'complete') {
-    await ensureAndSend(tabId, tab.url, { type: 'ai-browser-assistant-set-open', open: true });
+    await ensureAndSend(tabId, tab.url, { type: 'glint-set-open', open: true });
   }
 });

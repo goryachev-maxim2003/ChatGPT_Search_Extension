@@ -1,5 +1,5 @@
 'use strict';
-// Local minimal vector icons & Relay-inspired Material Design 3 AI Browser Assistant mark. Zero CDN.
+// Local minimal vector icons & Relay-inspired Material Design 3 GLINT mark. Zero CDN.
 
 function makeSvg(size, viewBox = '0 0 24 24') {
   const ns = 'http://www.w3.org/2000/svg';
@@ -12,8 +12,8 @@ function makeSvg(size, viewBox = '0 0 24 24') {
 }
 
 function searchIcon(name, size = 18) {
-  // Relay-inspired neo-geometric AI Browser Assistant mark shared with the composer Send button
-  if (name === 'assistantMark' || name === 'curvedSend') {
+  // Relay-inspired neo-geometric GLINT mark shared with the composer Send button
+  if (name === 'glintMark' || name === 'curvedSend' || name === 'weaveMark' || name === 'kiteMark' || name === 'velaMark' || name === 'pixelSpark') {
     const { ns, svg } = makeSvg(size, '0 0 24 24');
     svg.setAttribute('fill', 'currentColor');
     const p1 = document.createElementNS(ns, 'rect');

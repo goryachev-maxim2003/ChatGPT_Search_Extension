@@ -30,7 +30,6 @@ const statusTextEl = $('#statusText');
 const problemEl = $('#problem');
 const backBtn = $('#backBtn');
 const viewTitleEl = $('#viewTitle');
-viewTitleEl.textContent = document.title;
 const menuBtn = $('#menuBtn');
 const topMenu = $('#topMenu');
 const plusBtn = $('#plusBtn');
@@ -414,7 +413,8 @@ function setView(view, tab) {
   settingsView.hidden = view !== 'settings';
   backBtn.hidden = view === 'chat';
   newChatTopBtn.hidden = view !== 'chat';
-  viewTitleEl.textContent = view === 'history' ? 'История' : (view === 'settings' ? 'Настройки' : document.title);
+  viewTitleEl.hidden = view === 'chat';
+  viewTitleEl.textContent = view === 'history' ? 'История' : (view === 'settings' ? 'Настройки' : '');
   $('#composerFooter').hidden = view !== 'chat';
   scrollDownBtn.hidden = view !== 'chat' || isNearBottom(180);
   if (view === 'history') renderHistoryList();
@@ -1034,7 +1034,7 @@ function filterTabsPicker() {
         product: null,
       });
       updateAttachUi();
-      chrome.runtime.sendMessage({ type: 'ai-browser-assistant-attach-tab', tabId: t.id }, res => {
+      chrome.runtime.sendMessage({ type: 'glint-attach-tab', tabId: t.id }, res => {
         if (chrome.runtime.lastError || !res?.pageContext) return;
         const target = extraTabs.find(x => x.tabId === t.id);
         if (!target) return;
@@ -1901,7 +1901,7 @@ function applyContextMsg(msg) {
 
 function fetchContextViaWorker(tabId = null) {
   try {
-    const payload = { type: 'ai-browser-assistant-get-context' };
+    const payload = { type: 'glint-get-context' };
     if (Number.isInteger(tabId)) payload.tabId = tabId;
     chrome.runtime.sendMessage(payload, res => {
       if (chrome.runtime.lastError || !res) return;
@@ -1993,7 +1993,7 @@ async function connectToHost() {
 
   // Direct tab tracking inside extension page — works even after MV3 Service Worker sleeps!
   chrome.runtime.onMessage.addListener(msg => {
-    if (msg?.type === 'ai-browser-assistant-close-sidepanel' && hostKind === 'sidepanel') window.close();
+    if (msg?.type === 'glint-close-sidepanel' && hostKind === 'sidepanel') window.close();
   });
   chrome.tabs?.onActivated?.addListener(({ tabId }) => {
     fetchContextViaWorker(tabId);
@@ -2074,7 +2074,7 @@ $('#plusScreenshot').addEventListener('click', async () => {
       } catch {}
     }
   }
-  chrome.runtime.sendMessage({ type: 'ai-browser-assistant-capture-screenshot' }, res => {
+  chrome.runtime.sendMessage({ type: 'glint-capture-screenshot' }, res => {
     const err = chrome.runtime.lastError;
     if (!err && res?.dataUrl) addImages([res.dataUrl]);
     else notice('Скриншот недоступен', res?.error || 'Не удалось снять скриншот текущей вкладки.');
@@ -2086,7 +2086,7 @@ $('#plusPickTab').addEventListener('click', e => {
   tabPickerPopover.hidden = false;
   tabPickerSearch.value = '';
   tabPickerList.replaceChildren(el('div', 'emptyHint', 'Загружаю вкладки…'));
-  chrome.runtime.sendMessage({ type: 'ai-browser-assistant-list-tabs' }, res => {
+  chrome.runtime.sendMessage({ type: 'glint-list-tabs' }, res => {
     if (!chrome.runtime.lastError && Array.isArray(res?.tabs)) {
       renderTabsPicker(res.tabs);
       return;
@@ -2164,7 +2164,7 @@ $('#modelsPresetActive').addEventListener('click', () => applyModelsPreset('acti
 $$('#modeSegGroup .segBtn').forEach(btn => btn.addEventListener('click', () => {
   displayMode = btn.dataset.modeVal;
   chrome.storage.local.set({ displayMode }).catch(() => {});
-  try { chrome.runtime.sendMessage({ type: 'ai-browser-assistant-switch-mode', mode: displayMode }).catch(() => {}); } catch {}
+  try { chrome.runtime.sendMessage({ type: 'glint-switch-mode', mode: displayMode }).catch(() => {}); } catch {}
   syncGeneralTab();
 }));
 $$('#themeSegGroup .segBtn').forEach(btn => btn.addEventListener('click', () => {
