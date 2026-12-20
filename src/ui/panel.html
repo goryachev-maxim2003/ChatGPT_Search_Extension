@@ -1,0 +1,376 @@
+<!doctype html>
+<html lang="ru" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>GLINT</title>
+  <link rel="stylesheet" href="panel.css">
+  <script defer src="ui.js"></script>
+  <script defer src="markdown.js"></script>
+  <script defer src="panel.js"></script>
+</head>
+<body>
+  <header>
+    <div class="headLeft">
+      <button id="backBtn" class="iconBtn m3-layer" type="button" title="Назад" aria-label="Назад" hidden></button>
+      <button id="newChatTopBtn" class="iconBtn m3-layer" type="button" title="Новый чат" aria-label="Новый чат"></button>
+      <span id="viewTitle" class="viewTitle" hidden></span>
+    </div>
+    <div class="headRight">
+      <button id="menuBtn" class="iconBtn m3-layer" type="button" title="Меню" aria-label="Меню" aria-expanded="false"></button>
+      <button id="closeBtn" class="iconBtn m3-layer" type="button" title="Свернуть (Esc / Alt+G)" aria-label="Свернуть панель"></button>
+    </div>
+
+    <div id="topMenu" class="popover menuPopover" role="menu" hidden>
+      <button type="button" role="menuitem" id="menuNewChat" class="menuItem m3-layer"><span class="miIcon" data-icon="plus"></span><span>Новый чат</span></button>
+      <button type="button" role="menuitem" id="menuHistory" class="menuItem m3-layer"><span class="miIcon" data-icon="history"></span><span>История чатов</span></button>
+      <button type="button" role="menuitem" id="menuSettings" class="menuItem m3-layer"><span class="miIcon" data-icon="sliders"></span><span>Подключения и настройки</span></button>
+      <div class="menuSep"></div>
+      <button type="button" role="menuitem" id="menuTheme" class="menuItem m3-layer"><span class="miIcon" id="menuThemeIcon"></span><span id="menuThemeLabel">Тема: Тёмная</span></button>
+      <button type="button" role="menuitem" id="menuWidth" class="menuItem m3-layer"><span class="miIcon" id="menuWidthIcon"></span><span id="menuWidthLabel">Ширина: Обычная</span></button>
+    </div>
+  </header>
+
+  <!-- Main Chat View -->
+  <main id="chatView">
+    <section id="homeHero">
+      <h1 id="greeting" class="expressiveGreeting"></h1>
+      <div id="suggestions" class="suggestions"></div>
+      <button id="connectHintBtn" class="connectHint m3-layer" type="button" hidden>
+        Подключить модель
+      </button>
+    </section>
+
+    <section id="thread" aria-label="Сообщения"></section>
+
+    <!-- Pure M3 Expressive Wavy Linear Progress Indicator (no trailing straight track) -->
+    <div id="status" role="status" hidden>
+      <div class="m3-wavy" aria-hidden="true">
+        <div class="m3-wave-clip">
+          <svg class="m3-wave-svg" viewBox="0 0 200 12" preserveAspectRatio="none">
+            <path d="M0 6 Q10 1 20 6 T40 6 T60 6 T80 6 T100 6 T120 6 T140 6 T160 6 T180 6 T200 6" />
+          </svg>
+        </div>
+      </div>
+      <span id="statusText" class="wavyLabel" hidden></span>
+    </div>
+
+    <section id="problem" hidden>
+      <strong id="problemTitle"></strong>
+      <p id="problemText"></p>
+      <div id="problemActions" class="problemActions"></div>
+    </section>
+  </main>
+
+  <!-- History Subview -->
+  <section id="historyView" class="subview" aria-label="История чатов" hidden>
+    <div id="historyList" class="historyList"></div>
+    <p id="historyEmpty" class="emptyHint" hidden>Сохранённых чатов пока нет.</p>
+    <button id="clearHistoryBtn" class="ghostBtn danger m3-layer" type="button" hidden>Очистить историю</button>
+  </section>
+
+  <!-- Tabbed M3 Expressive Settings View -->
+  <section id="settingsView" class="subview" aria-label="Настройки" hidden>
+    <nav id="settingsTabs" class="m3-tabs" role="tablist" aria-label="Разделы настроек">
+      <button type="button" role="tab" class="m3-tab m3-layer active" data-tab="general" aria-selected="true">Общие</button>
+      <button type="button" role="tab" class="m3-tab m3-layer" data-tab="models" aria-selected="false">Модели</button>
+      <button type="button" role="tab" class="m3-tab m3-layer" data-tab="voice" aria-selected="false">Голос</button>
+      <button type="button" role="tab" class="m3-tab m3-layer" data-tab="providers" aria-selected="false">Провайдеры</button>
+    </nav>
+
+    <!-- Tab 1: General (default) -->
+    <div id="tab-general" class="tabPane" role="tabpanel">
+      <div class="prefsBox">
+        <div class="prefField">
+          <span class="mpLabel">Режим панели</span>
+          <div class="segmentedRow" id="modeSegGroup" role="group" aria-label="Режим панели">
+            <button type="button" class="segBtn m3-layer" data-mode-val="sidepanel">Боковая</button>
+            <button type="button" class="segBtn m3-layer" data-mode-val="overlay">Оверлей</button>
+            <button type="button" class="segBtn m3-layer" data-mode-val="window">Окно</button>
+          </div>
+          <span class="fieldHint">Боковая — сжимает страницу как Алиса AI (без перезагрузок). При переключении нажми иконку GLINT.</span>
+        </div>
+        <div class="prefField">
+          <span class="mpLabel">Тема оформления</span>
+          <div class="segmentedRow" id="themeSegGroup" role="group" aria-label="Тема оформления">
+            <button type="button" class="segBtn m3-layer" data-theme-val="dark">Тёмная</button>
+            <button type="button" class="segBtn m3-layer" data-theme-val="light">Светлая</button>
+            <button type="button" class="segBtn m3-layer" data-theme-val="auto">Авто</button>
+          </div>
+        </div>
+        <div class="prefField" id="widthPrefField">
+          <span class="mpLabel">Ширина панели</span>
+          <div class="segmentedRow" id="widthSegGroup" role="group" aria-label="Ширина панели">
+            <button type="button" class="segBtn m3-layer" data-width-val="normal">Обычная</button>
+            <button type="button" class="segBtn m3-layer" data-width-val="wide">Широкая</button>
+          </div>
+        </div>
+        <div class="menuSep"></div>
+        <label class="switchRow">
+          <span>Сразу отправлять поисковый запрос</span>
+          <span class="m3-switch">
+            <input id="pref-autosend" type="checkbox" checked>
+            <span class="m3-track"><span class="m3-handle"></span></span>
+          </span>
+        </label>
+        <label class="switchRow">
+          <span>Прикладывать открытую страницу</span>
+          <span class="m3-switch">
+            <input id="pref-context" type="checkbox" checked>
+            <span class="m3-track"><span class="m3-handle"></span></span>
+          </span>
+        </label>
+      </div>
+    </div>
+
+    <!-- Tab 2: Models Visibility Manager -->
+    <div id="tab-models" class="tabPane" role="tabpanel" hidden>
+      <div class="presetBar">
+        <button id="modelsPresetTop3" class="presetChip m3-layer" type="button">Топ-3</button>
+        <button id="modelsPresetAll" class="presetChip m3-layer" type="button">Показать все</button>
+        <button id="modelsPresetActive" class="presetChip m3-layer" type="button">Только активная</button>
+      </div>
+      <div id="modelsManageList" class="settingsGroup"></div>
+      <p id="modelsEmptyHint" class="emptyHint" hidden>Сначала подключи провайдера, чтобы управлять списком моделей.</p>
+    </div>
+
+    <!-- Tab 3: Voice Input (Windows Win+H, Web Speech, Gemini Audio, Groq Whisper) -->
+    <div id="tab-voice" class="tabPane" role="tabpanel" hidden>
+      <div id="voiceOptions" class="voiceOptions" role="radiogroup" aria-label="Источник голосового ввода"></div>
+      <div class="providerCard" id="groqCard">
+        <div class="cardTop">
+          <div class="cardTitle"><span class="cardIcon" id="groqCardIcon"></span><strong>Groq Whisper</strong></div>
+          <span class="statePill" id="state-groq">Не подключён</span>
+        </div>
+        <p class="cardHint" id="hint-groq">Бесплатный быстрый Whisper (<code>whisper-large-v3-turbo</code>). Ключ шифруется в Windows DPAPI.</p>
+        <div class="fieldStack" id="form-groq">
+          <input id="input-groq-key" type="password" autocomplete="off" spellcheck="false" placeholder="gsk_..." aria-label="API-ключ Groq">
+          <div class="cardActions">
+            <button id="btn-groq-connect" class="primaryBtn m3-layer" type="button">Подключить</button>
+            <a class="ghostLink" href="https://console.groq.com/keys" target="_blank" rel="noopener noreferrer">Groq Console ↗</a>
+          </div>
+        </div>
+        <p class="cardFeedback" id="groqFeedback" hidden></p>
+        <div class="cardActions" id="connected-groq" hidden>
+          <a class="ghostLink" href="https://console.groq.com/keys" target="_blank" rel="noopener noreferrer">Ключи ↗</a>
+          <button id="btn-groq-disconnect" class="ghostBtn danger m3-layer" type="button">Отключить</button>
+        </div>
+      </div>
+      <p class="tabNote">Groq Whisper и Gemini распознают русский и английский при любой раскладке клавиатуры. Системная диктовка Windows (<code>Win+H</code>) работает без ключей, но использует текущую раскладку ПК.</p>
+    </div>
+
+    <!-- Tab 4: Providers -->
+    <div id="tab-providers" class="tabPane" role="tabpanel" hidden>
+      <div class="settingsGroup">
+        <div class="providerCard" data-card="openai">
+          <div class="cardTop">
+            <div class="cardTitle"><span class="cardIcon"></span><strong>ChatGPT</strong></div>
+            <span class="statePill" id="state-openai">Не подключён</span>
+          </div>
+          <p class="cardHint" id="hint-openai">Sign in with ChatGPT (OAuth). Используется твой тариф, ключ не нужен.</p>
+          <div class="cardActions">
+            <button id="btn-openai-login" class="primaryBtn m3-layer" type="button">Войти через браузер ↗</button>
+            <a id="link-openai-usage" class="ghostLink" href="https://chatgpt.com/settings/usage" target="_blank" rel="noopener noreferrer" hidden>Лимиты ↗</a>
+            <button id="btn-openai-logout" class="ghostBtn danger m3-layer" type="button" hidden>Выйти</button>
+          </div>
+        </div>
+
+        <div class="providerCard" data-card="anthropic">
+          <div class="cardTop">
+            <div class="cardTitle"><span class="cardIcon"></span><strong>Claude</strong></div>
+            <span class="statePill" id="state-anthropic">Не подключён</span>
+          </div>
+          <p class="cardHint" id="hint-anthropic">Anthropic API. Ключ шифруется локально через Windows DPAPI.</p>
+          <div class="fieldStack" id="form-anthropic">
+            <input id="input-anthropic-key" type="password" autocomplete="off" spellcheck="false" placeholder="sk-ant-api03-..." aria-label="API-ключ Anthropic">
+            <div class="cardActions">
+              <button id="btn-anthropic-connect" class="primaryBtn m3-layer" type="button">Подключить</button>
+              <a class="ghostLink" href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener noreferrer">Открыть Console ↗</a>
+            </div>
+          </div>
+          <div class="cardActions" id="connected-anthropic" hidden>
+            <a class="ghostLink" href="https://console.anthropic.com/settings/billing" target="_blank" rel="noopener noreferrer">Биллинг ↗</a>
+            <button id="btn-anthropic-logout" class="ghostBtn danger m3-layer" type="button">Отключить</button>
+          </div>
+        </div>
+
+        <div class="providerCard" data-card="gemini">
+          <div class="cardTop">
+            <div class="cardTitle"><span class="cardIcon"></span><strong>Gemini</strong></div>
+            <span class="statePill" id="state-gemini">Не подключён</span>
+          </div>
+          <p class="cardHint" id="hint-gemini">Google AI Studio API. Поддерживает thinking и живой стрим.</p>
+          <div class="fieldStack" id="form-gemini">
+            <input id="input-gemini-key" type="password" autocomplete="off" spellcheck="false" placeholder="AIza..." aria-label="API-ключ Gemini">
+            <div class="cardActions">
+              <button id="btn-gemini-connect" class="primaryBtn m3-layer" type="button">Подключить</button>
+              <a class="ghostLink" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">AI Studio ↗</a>
+            </div>
+          </div>
+          <div class="cardActions" id="connected-gemini" hidden>
+            <a class="ghostLink" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">Ключи ↗</a>
+            <button id="btn-gemini-logout" class="ghostBtn danger m3-layer" type="button">Отключить</button>
+          </div>
+        </div>
+
+        <div class="providerCard" data-card="gigachat">
+          <div class="cardTop">
+            <div class="cardTitle"><span class="cardIcon"></span><strong>GigaChat</strong></div>
+            <span class="statePill" id="state-gigachat">Не подключён</span>
+          </div>
+          <p class="cardHint" id="hint-gigachat">Authorization Key или <code>client_id:client_secret</code> из Сбер Studio.</p>
+          <div class="fieldStack" id="form-gigachat">
+            <select id="input-gigachat-scope" aria-label="Scope GigaChat">
+              <option value="GIGACHAT_API_PERS">GIGACHAT_API_PERS (личный)</option>
+              <option value="GIGACHAT_API_B2B">GIGACHAT_API_B2B (бизнес)</option>
+              <option value="GIGACHAT_API_CORP">GIGACHAT_API_CORP (корп.)</option>
+            </select>
+            <input id="input-gigachat-key" type="password" autocomplete="off" spellcheck="false" placeholder="Authorization Key (Base64)" aria-label="Authorization Key GigaChat">
+            <label class="switchRow">
+              <span>Пропустить проверку сертификата НУЦ</span>
+              <span class="m3-switch">
+                <input id="input-gigachat-insecure" type="checkbox">
+                <span class="m3-track"><span class="m3-handle"></span></span>
+              </span>
+            </label>
+            <div class="cardActions">
+              <button id="btn-gigachat-connect" class="primaryBtn m3-layer" type="button">Подключить</button>
+              <a class="ghostLink" href="https://developers.sber.ru/studio/workspaces" target="_blank" rel="noopener noreferrer">Sber Studio ↗</a>
+            </div>
+          </div>
+          <div class="cardActions" id="connected-gigachat" hidden>
+            <a class="ghostLink" href="https://developers.sber.ru/studio/workspaces" target="_blank" rel="noopener noreferrer">Кабинет ↗</a>
+            <button id="btn-gigachat-logout" class="ghostBtn danger m3-layer" type="button">Отключить</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Screenshot-5 Inspired M3 Expressive Pill Composer -->
+  <footer id="composerFooter">
+    <button id="scrollDownBtn" class="m3-layer" type="button" title="Вниз" aria-label="Прокрутить вниз" hidden></button>
+    <div id="plusMenu" class="popover plusPopover" role="menu" hidden>
+      <button type="button" role="menuitem" id="plusPhoto" class="menuItem m3-layer"><span class="miIcon" data-icon="image"></span><span>Добавить фото или файл</span></button>
+      <button type="button" role="menuitem" id="plusScreenshot" class="menuItem m3-layer"><span class="miIcon" data-icon="camera"></span><span>Скриншот вкладки</span></button>
+      <button type="button" role="menuitem" id="plusPickTab" class="menuItem m3-layer"><span class="miIcon" data-icon="tabs"></span><span>Прикрепить другую вкладку</span></button>
+      <button type="button" role="menuitem" id="plusCheaper" class="menuItem m3-layer"><span class="miIcon" data-icon="tag"></span><span>Найти дешевле</span></button>
+      <div class="menuSep"></div>
+      <button type="button" role="menuitem" id="plusAttach" class="menuItem m3-layer"><span class="miIcon" data-icon="page"></span><span id="plusAttachLabel">Обновить страницу</span></button>
+      <button type="button" role="menuitem" id="plusSettings" class="menuItem m3-layer"><span class="miIcon" data-icon="sliders"></span><span>Настройки</span></button>
+    </div>
+
+    <div id="tabPickerPopover" class="popover menuPopover tabPickerPopover" role="menu" hidden>
+      <input id="tabPickerSearch" type="text" placeholder="Найти вкладку…" autocomplete="off" spellcheck="false" aria-label="Найти вкладку">
+      <div id="tabPickerList" class="tabPickerList"></div>
+    </div>
+    <input id="fileInput" type="file" accept="image/png,image/jpeg,image/webp,image/gif,.pdf,.xlsx,.docx,.csv,.tsv,.txt,.md,.json,.xml,.html,.py,.js,.ts,.css,.sql,.log,.yml,.yaml" multiple hidden>
+
+    <!-- Upward Popover: Direct Models + Effort (when connected) OR First-time Provider Connect -->
+    <div id="modelPopover" class="popover modelPopover" hidden>
+      <!-- Page 1: Direct Models list (shown when >= 1 provider connected) -->
+      <div id="mpModelsPage" class="mpPage" hidden>
+        <div class="mpHeader">
+          <span class="mpHeaderTitle">Модель</span>
+          <button id="refreshModelsBtn" type="button" class="iconBtn smallIconBtn m3-layer" title="Обновить модели" aria-label="Обновить модели"></button>
+        </div>
+        <div id="mpModelList" class="mpList"></div>
+        <div class="mpFoot">
+          <button id="mpHiddenInfo" type="button" class="textBtn mutedBtn m3-layer" hidden></button>
+          <button id="mpOpenSettings" type="button" class="textBtn m3-layer">Провайдеры и настройки</button>
+        </div>
+      </div>
+
+      <!-- Page 2: Effort submenu for selected model -->
+      <div id="mpEffortPage" class="mpPage" hidden>
+        <div class="mpHeader">
+          <button id="mpEffortBack" type="button" class="mpBackBtn m3-layer" aria-label="Назад к моделям"></button>
+          <span id="mpEffortLogo" class="mpMiniLogo"></span>
+          <span id="mpEffortTitle" class="mpHeaderTitle"></span>
+        </div>
+        <div class="mpRow">
+          <span class="mpLabel">Уровень рассуждения (effort)</span>
+          <div id="effortPills" class="effortPills"></div>
+        </div>
+      </div>
+
+      <!-- Page 3: Initial Provider Picker (shown ONLY when 0 providers connected) -->
+      <div id="mpProvidersPage" class="mpPage" hidden>
+        <div class="mpHeader">
+          <span class="mpHeaderTitle">Подключить провайдера</span>
+        </div>
+        <div id="mpProviderList" class="mpList"></div>
+      </div>
+
+      <!-- Page 4: Browser-assisted Connect Sheet -->
+      <div id="mpConnectPage" class="mpPage" hidden>
+        <div class="mpHeader">
+          <button id="mpConnectBack" type="button" class="mpBackBtn m3-layer" aria-label="Назад"></button>
+          <span id="mpConnectLogo" class="mpMiniLogo"></span>
+          <span id="mpConnectTitle" class="mpHeaderTitle"></span>
+        </div>
+        <p id="mpConnectHint" class="mpConnectHint"></p>
+        <a id="mpBrowserLink" class="primaryLinkBtn m3-layer" href="#" target="_blank" rel="noopener noreferrer" hidden>Открыть в браузере ↗</a>
+        <div id="mpConnectFields" class="fieldStack" hidden>
+          <select id="mpGigaScope" aria-label="Scope GigaChat" hidden>
+            <option value="GIGACHAT_API_PERS">GIGACHAT_API_PERS (личный)</option>
+            <option value="GIGACHAT_API_B2B">GIGACHAT_API_B2B (бизнес)</option>
+            <option value="GIGACHAT_API_CORP">GIGACHAT_API_CORP (корп.)</option>
+          </select>
+          <input id="mpKeyInput" type="password" autocomplete="off" spellcheck="false" placeholder="Вставь API-ключ…" aria-label="API-ключ">
+          <label id="mpGigaTlsRow" class="switchRow" hidden>
+            <span>Пропустить сертификат НУЦ</span>
+            <span class="m3-switch">
+              <input id="mpGigaInsecure" type="checkbox">
+              <span class="m3-track"><span class="m3-handle"></span></span>
+            </span>
+          </label>
+          <button id="mpConnectSubmit" class="primaryBtn m3-layer" type="button">Подключить</button>
+        </div>
+        <button id="mpOpenaiOauthBtn" class="primaryBtn m3-layer" type="button" hidden>Войти через браузер ↗</button>
+      </div>
+    </div>
+
+    <div id="composerCard">
+      <div id="attachBar" class="attachGrid" hidden></div>
+
+      <div id="imageStrip" class="imageStrip" hidden></div>
+
+      <div id="composerWave" class="composerWave" aria-hidden="true" hidden>
+        <div class="m3-wavy">
+          <div class="m3-wave-clip">
+            <svg class="m3-wave-svg" viewBox="0 0 200 12" preserveAspectRatio="none">
+              <path d="M0 6 Q10 1 20 6 T40 6 T60 6 T80 6 T100 6 T120 6 T140 6 T160 6 T180 6 T200 6" />
+            </svg>
+          </div>
+        </div>
+      </div>
+
+      <textarea id="promptInput" rows="1" maxlength="32000" placeholder="Спросите о чём угодно" aria-label="Спросите о чём угодно"></textarea>
+
+      <div class="composerBar">
+        <button id="plusBtn" class="plusBtn m3-layer" type="button" title="Действия" aria-label="Действия" aria-expanded="false"></button>
+        <div class="composerRight">
+          <button id="modelPill" class="modelPill m3-layer" type="button" aria-expanded="false">
+            <span id="modelPillLogo" class="mpPillLogo" hidden></span>
+            <span id="modelPillLabel">Модели</span>
+          </button>
+          <button id="voiceBtn" class="circleBtn m3-layer" type="button" title="Голосовой ввод" aria-label="Голосовой ввод" aria-pressed="false"></button>
+          <button id="send" class="sendBlob m3-layer" type="button" title="Отправить" aria-label="Отправить"></button>
+        </div>
+      </div>
+    </div>
+  </footer>
+
+  <div id="mediaLightbox" class="lightbox" role="dialog" aria-modal="true" hidden>
+    <div class="lightboxCard">
+      <div class="lightboxHead">
+        <span id="lightboxTitle" class="lightboxTitle"></span>
+        <button id="lightboxClose" class="iconBtn smallIconBtn m3-layer" type="button" title="Закрыть" aria-label="Закрыть"></button>
+      </div>
+      <img id="lightboxImg" alt="Превью" hidden>
+      <pre id="lightboxText" hidden></pre>
+    </div>
+  </div>
+</body>
+</html>

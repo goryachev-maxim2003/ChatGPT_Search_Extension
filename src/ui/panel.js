@@ -1,0 +1,2277 @@
+'use strict';
+const $ = selector => document.querySelector(selector);
+const $$ = selector => [...document.querySelectorAll(selector)];
+
+const HOST = 'local.search_gpt.panel';
+const PROVIDERS = ['openai', 'anthropic', 'gemini', 'gigachat'];
+const PROVIDER_META = {
+  openai: { label: 'ChatGPT', usageUrl: 'https://chatgpt.com/settings/usage', usageLabel: 'Лимиты ↗', connectHint: 'Вход через браузер (Sign in with ChatGPT OAuth). API-ключ не нужен.' },
+  anthropic: { label: 'Claude', keyUrl: 'https://console.anthropic.com/settings/keys', usageUrl: 'https://console.anthropic.com/settings/billing', usageLabel: 'Биллинг ↗', placeholder: 'sk-ant-api03-...', connectHint: 'Открой Anthropic Console в браузере, создай ключ и вставь ниже.' },
+  gemini: { label: 'Gemini', keyUrl: 'https://aistudio.google.com/apikey', usageUrl: 'https://aistudio.google.com/apikey', usageLabel: 'AI Studio ↗', placeholder: 'AIza...', connectHint: 'Открой Google AI Studio в браузере, скопируй API-ключ и вставь ниже.' },
+  gigachat: { label: 'GigaChat', keyUrl: 'https://developers.sber.ru/studio/workspaces', usageUrl: 'https://developers.sber.ru/studio/workspaces', usageLabel: 'Кабинет ↗', placeholder: 'Authorization Key (Base64)', connectHint: 'Открой Сбер Studio в браузере, скопируй Authorization Key или client_id:client_secret.' },
+};
+const EFFORT_LABELS = { none: 'None', minimal: 'Min', low: 'Low', medium: 'Med', high: 'High', xhigh: 'X-High', max: 'Max', '': 'Авто' };
+const QUICK_CHIPS = [
+  ['Короче', 'Суммируй ответ в 3–4 коротких пунктах.'],
+  ['На примерах', 'Покажи на 2 конкретных примерах.'],
+  ['Проще', 'Объясни это максимально простым языком.'],
+];
+
+const chatView = $('#chatView');
+const historyView = $('#historyView');
+const settingsView = $('#settingsView');
+const homeHero = $('#homeHero');
+const greetingEl = $('#greeting');
+const suggestionsEl = $('#suggestions');
+const connectHintBtn = $('#connectHintBtn');
+const threadEl = $('#thread');
+const statusEl = $('#status');
+const statusTextEl = $('#statusText');
+const problemEl = $('#problem');
+const backBtn = $('#backBtn');
+const viewTitleEl = $('#viewTitle');
+const menuBtn = $('#menuBtn');
+const topMenu = $('#topMenu');
+const plusBtn = $('#plusBtn');
+const plusMenu = $('#plusMenu');
+const modelPill = $('#modelPill');
+const modelPillLogo = $('#modelPillLogo');
+const modelPillLabel = $('#modelPillLabel');
+const modelPopover = $('#modelPopover');
+const mpModelsPage = $('#mpModelsPage');
+const mpEffortPage = $('#mpEffortPage');
+const mpProvidersPage = $('#mpProvidersPage');
+const mpConnectPage = $('#mpConnectPage');
+const mpModelList = $('#mpModelList');
+const mpProviderList = $('#mpProviderList');
+const effortPillsEl = $('#effortPills');
+const attachBar = $('#attachBar');
+const imageStrip = $('#imageStrip');
+const tabPickerPopover = $('#tabPickerPopover');
+const tabPickerSearch = $('#tabPickerSearch');
+const tabPickerList = $('#tabPickerList');
+const mediaLightbox = $('#mediaLightbox');
+const lightboxTitle = $('#lightboxTitle');
+const lightboxImg = $('#lightboxImg');
+const lightboxText = $('#lightboxText');
+const fileInput = $('#fileInput');
+const composerCard = $('#composerCard');
+const inputEl = $('#promptInput');
+const composerWave = $('#composerWave');
+const newChatTopBtn = $('#newChatTopBtn');
+const voiceBtn = $('#voiceBtn');
+const sendBtn = $('#send');
+const scrollDownBtn = $('#scrollDownBtn');
+const mpHiddenInfo = $('#mpHiddenInfo');
+
+let source = null;
+let hostKind = 'overlay'; // 'sidepanel' | 'overlay' | 'window'
+let displayMode = 'sidepanel';
+let voiceState = { groq_connected: false, groq_hint: '' };
+let wire = null;
+let busy = '';
+let lastOp = '';
+let statusSynced = false;
+let initialized = false;
+let currentView = 'chat';
+let settingsTab = 'general';
+let hiddenModels = new Set();
+let pending = '';
+let panelMode = 'page';
+let searchTerm = '';
+let searchEngine = 'yandex';
+let pageResults = [];
+let pageContext = null;
+let attached = true;
+let attachByDefault = true;
+let autoSend = true;
+let voiceProvider = 'auto'; // 'auto' | 'groq' | 'gemini' | 'windows'
+let nextAskShopping = false;
+let systemDark = true;
+let themeMode = 'dark';
+let isWide = false;
+let activeProvider = 'openai';
+let effortTarget = { provider: 'openai', modelId: '', label: '', levels: [] };
+let connectTargetProvider = 'anthropic';
+let modelsByProvider = {};
+let effortByModel = {};
+let providersState = {
+  openai: { connected: false, hint: '', connection: '', models: [] },
+  anthropic: { connected: false, hint: '', connection: '', models: [] },
+  gemini: { connected: false, hint: '', connection: '', models: [] },
+  gigachat: { connected: false, hint: '', connection: '', models: [], scope: 'GIGACHAT_API_PERS', insecure_tls: false },
+};
+let history = [];
+let recentChats = [];
+let currentChatId = '';
+let draft = null;
+let renderTimer = 0;
+let lastChips = null;
+let lastRetryBtn = null;
+let lastUserPrompt = '';
+let tickTimer = 0;
+let sendIconMode = '';
+let recognition = null;
+let mediaRecorder = null;
+let mediaStream = null;
+let audioChunks = [];
+let recording = false;
+let winDictateTimer = 0;
+let attachedImages = []; // max 4: { id, mime, data, dataUrl }
+let attachedFiles = [];  // max 3: { id, name, mime, data, text, sizeLabel }
+let cachedTabs = [];
+let activeTabId = null;
+let extraTabs = []; // up to 5 additional pinned tabs alongside active page
+let unloading = false;
+let tabSyncTimer = 0;
+
+function el(tag, cls, text) {
+  const n = document.createElement(tag);
+  if (cls) n.className = cls;
+  if (text !== undefined) n.textContent = text;
+  return n;
+}
+
+// Immediately hydrate icons
+$('#backBtn').append(searchIcon('back', 18));
+newChatTopBtn.append(searchIcon('plus', 18));
+$('#menuBtn').append(searchIcon('dots', 18));
+$('#closeBtn').append(searchIcon('close', 17));
+$('#plusBtn').append(searchIcon('plus', 19));
+$('#voiceBtn').append(searchIcon('mic', 17));
+$('#scrollDownBtn').append(searchIcon('down', 14), document.createTextNode('Вниз'));
+$('#lightboxClose').append(searchIcon('close', 16));
+$('#mpEffortBack').append(searchIcon('back', 16));
+$('#mpConnectBack').append(searchIcon('back', 16));
+$('#refreshModelsBtn').append(searchIcon('refresh', 15));
+$$('.miIcon[data-icon]').forEach(node => node.append(searchIcon(node.dataset.icon, 16)));
+$$('.providerCard[data-card]').forEach(card => card.querySelector('.cardIcon')?.append(providerIcon(card.dataset.card, 17)));
+$('#groqCardIcon')?.append(searchIcon('mic', 16));
+
+function setSendIcon(mode) {
+  if (sendIconMode === mode) return;
+  sendIconMode = mode;
+  const generating = mode === 'stop';
+  sendBtn.title = generating ? 'Остановить' : 'Отправить';
+  sendBtn.setAttribute('aria-label', sendBtn.title);
+  sendBtn.replaceChildren(searchIcon(generating ? 'stop' : 'curvedSend', generating ? 13 : 18));
+}
+setSendIcon('send');
+
+function siteIconName() {
+  if (panelMode === 'search') return 'search';
+  const d = (pageContext?.domain || '').toLowerCase();
+  if (d.includes('github.com')) return 'github';
+  if (d.includes('youtube.com') || d.includes('youtu.be')) return 'play';
+  return 'globe';
+}
+
+function buildPageSuggestions() {
+  if (panelMode === 'search') {
+    return [
+      ['Что тут главное?', `Коротко ответь на поисковый запрос «${searchTerm}», опираясь на выдачу.`],
+      ['Перескажи кратко выдачу', `Сделай краткое резюме по результатам поиска «${searchTerm}».`],
+    ];
+  }
+  const d = (pageContext?.domain || '').toLowerCase();
+  if (pageContext?.selection) {
+    return [
+      ['Объясни выделенное', 'Объясни выделенный фрагмент простыми словами.'],
+      ['Переведи на русский', 'Переведи выделенный текст на русский язык и кратко поясни.'],
+    ];
+  }
+  if (d.includes('github.com')) {
+    return [
+      ['Что делает этот репозиторий?', 'Кратко объясни назначение этого репозитория и его основные возможности.'],
+      ['Как это запустить?', 'Опиши по шагам, как установить и запустить проект с этой страницы.'],
+      ['Плюсы и слабые места', 'Оцени плюсы и ограничения проекта по содержимому страницы.'],
+    ];
+  }
+  if (d.includes('fab.com')) {
+    return [
+      ['Что здесь можно забрать бесплатно?', 'Посмотри страницу и перечисли бесплатные или акционные позиции.'],
+      ['Кратко о подборке на странице', 'Перескажи кратко, какие разделы и предложения сейчас видны на странице.'],
+    ];
+  }
+  if (d.includes('youtube.com') || d.includes('youtu.be')) {
+    return [
+      ['О чём это видео?', 'По заголовку и описанию со страницы кратко расскажи, о чём это видео.'],
+      ['Главные выводы', 'Выдели ключевые темы из информации на странице.'],
+    ];
+  }
+  return [
+    ['Что тут главное?', 'Выдели 3–5 главных тезисов с этой страницы.'],
+    ['Перескажи кратко страницу', 'Перескажи кратко содержимое открытой страницы.'],
+  ];
+}
+
+// Expressive Google Sans Flex / Roboto Flex contrasting greeting — only rebuild DOM when key changes (fixes re-animation!)
+function renderGreetingAndSuggestions() {
+  const email = providersState.openai?.hint || '';
+  let name = '';
+  if (email && email.includes('@')) {
+    const raw = email.split('@')[0].split(/[._-]/)[0];
+    if (raw && raw.length >= 2 && raw.length <= 18) name = raw[0].toUpperCase() + raw.slice(1);
+  }
+  const greetKey = name || '_anon';
+  if (greetingEl.dataset.key !== greetKey) {
+    greetingEl.dataset.key = greetKey;
+    const line1 = el('span', 'greetLine');
+    if (name) {
+      line1.append(el('span', 'greetThin', 'Привет,'), el('span', 'greetBold', name + '!'));
+    } else {
+      line1.append(el('span', 'greetBold', 'Привет!'));
+    }
+    const line2 = el('span', 'greetLine');
+    line2.append(el('span', 'greetThin', 'Чем помочь'), el('span', 'greetAccent', 'сегодня?'));
+    greetingEl.replaceChildren(line1, line2);
+  }
+
+  const suggs = buildPageSuggestions();
+  const suggKey = suggs.map(s => s[0]).join('|');
+  if (suggestionsEl.dataset.key !== suggKey) {
+    suggestionsEl.dataset.key = suggKey;
+    suggestionsEl.replaceChildren();
+    for (const [label, prompt] of suggs) {
+      const btn = el('button', 'suggestionPill m3-layer', label);
+      btn.type = 'button';
+      btn.addEventListener('click', e => {
+        if (!e.isTrusted) return;
+        if (!anyConnected()) { openModelPopover('providers'); return; }
+        attached = true;
+        updateAttachUi();
+        inputEl.value = prompt;
+        submit();
+      });
+      suggestionsEl.append(btn);
+    }
+  }
+  connectHintBtn.hidden = anyConnected();
+  homeHero.hidden = history.length > 0 || !!draft || !!pending;
+}
+
+function tabIconForDomain(domain, isSearch = false) {
+  if (isSearch) return 'search';
+  const d = String(domain || '').toLowerCase();
+  if (d.includes('github.com')) return 'github';
+  if (d.includes('youtube.com') || d.includes('youtu.be')) return 'play';
+  return 'globe';
+}
+
+function updateAttachUi() {
+  const hasSearch = panelMode === 'search' && !!searchTerm;
+  const hasPage = panelMode === 'page' && !!(pageContext && (pageContext.title || pageContext.domain || pageContext.excerpt || pageContext.selection));
+  const showActive = attached && (hasSearch || hasPage);
+
+  attachBar.replaceChildren();
+  const chips = [];
+
+  if (showActive) {
+    const label = hasSearch
+      ? searchTerm
+      : (pageContext.selection ? `Выделение · ${pageContext.domain || pageContext.title}` : (pageContext.title || pageContext.domain));
+    chips.push({
+      icon: hasSearch ? 'search' : tabIconForDomain(pageContext?.domain),
+      title: label,
+      extra: false,
+      onRemove: () => { attached = false; updateAttachUi(); },
+    });
+  }
+
+  for (const t of extraTabs) {
+    chips.push({
+      icon: tabIconForDomain(t.domain),
+      title: t.title || t.domain || 'Вкладка',
+      extra: true,
+      onRemove: () => {
+        extraTabs = extraTabs.filter(x => x.tabId !== t.tabId);
+        updateAttachUi();
+      },
+    });
+  }
+
+  attachBar.hidden = chips.length === 0;
+  if (chips.length > 0) {
+    attachBar.style.setProperty('--attach-cols', String(Math.min(chips.length, 4)));
+    for (const c of chips) {
+      const chip = el('div', 'attachChip' + (c.extra ? ' extra' : ''));
+      chip.title = c.title;
+      const ic = el('span', 'attachChipIcon');
+      ic.append(searchIcon(c.icon, 14));
+      const ttl = el('span', 'attachChipTitle', c.title);
+      const rm = el('button', 'attachChipClose m3-layer');
+      rm.type = 'button';
+      rm.title = 'Убрать вкладку';
+      rm.setAttribute('aria-label', 'Убрать вкладку');
+      rm.append(searchIcon('close', 12));
+      rm.addEventListener('click', e => {
+        e.stopPropagation();
+        c.onRemove();
+      });
+      chip.append(ic, ttl, rm);
+      attachBar.append(chip);
+    }
+  }
+
+  $('#plusAttachLabel').textContent = showActive ? 'Обновить контекст страницы' : 'Прикрепить страницу';
+}
+
+function buildSystemPrompt() {
+  const hasSearch = attached && panelMode === 'search' && pageResults.length > 0;
+  const hasPage = attached && panelMode === 'page' && !!pageContext;
+  if (!hasSearch && !hasPage && extraTabs.length === 0) return '';
+
+  const formatRule = [
+    'Оформление ответа (Markdown):',
+    '- Отвечай по делу на русском языке, опираясь только на переданный контекст.',
+    '- Используй понятную структуру: короткие заголовки, списки и жирные акценты на главном.',
+    '- Если перечисляешь или сравниваешь 3+ позиции (товары, цены, скидки, параметры, рейтинги) — оформляй их компактной Markdown-таблицей.',
+    '- Когда уместно, добавляй кликабельные Markdown-ссылки [название](url) строго из переданных ссылок/URL.',
+  ].join('\n');
+
+  const sections = [];
+  const totalSources = (hasPage || hasSearch ? 1 : 0) + extraTabs.length;
+  const perTabExcerptLimit = Math.max(1200, Math.floor(7500 / Math.max(1, totalSources)));
+
+  if (hasPage) {
+    const lines = [`Страница: «${pageContext.title || 'без названия'}» (${pageContext.url || ''}).`];
+    if (pageContext.selection) lines.push('Выделенный фрагмент:\n' + pageContext.selection);
+    if (pageContext.excerpt) lines.push('Текст страницы:\n' + pageContext.excerpt.slice(0, perTabExcerptLimit));
+    if (Array.isArray(pageContext.links) && pageContext.links.length) {
+      lines.push('Ссылки со страницы:\n' + pageContext.links.slice(0, 16).map(l => `- ${l.text}: ${l.url}`).join('\n'));
+    }
+    sections.push(lines.join('\n\n'));
+  } else if (hasSearch) {
+    const lines = [`Запрос в ${searchEngine === 'google' ? 'Google' : 'Яндексе'}: «${searchTerm}».`];
+    pageResults.forEach((r, i) => lines.push(`${i + 1}. ${r.title}${r.domain ? ` (${r.domain})` : ''}${r.url ? ` — ${r.url}` : ''}${r.snippet ? ' — ' + r.snippet : ''}`));
+    sections.push(lines.join('\n'));
+  }
+
+  extraTabs.forEach((t, idx) => {
+    const lines = [`Дополнительная вкладка ${idx + 1}: «${t.title || t.domain || 'без названия'}» (${t.url || ''}).`];
+    if (t.selection) lines.push('Выделенный фрагмент:\n' + t.selection);
+    if (t.excerpt) lines.push('Текст страницы:\n' + t.excerpt.slice(0, perTabExcerptLimit));
+    if (Array.isArray(t.links) && t.links.length) {
+      lines.push('Ссылки:\n' + t.links.slice(0, 10).map(l => `- ${l.text}: ${l.url}`).join('\n'));
+    }
+    sections.push(lines.join('\n\n'));
+  });
+
+  sections.push(formatRule);
+  return sections.join('\n\n');
+}
+
+function closePopovers() {
+  topMenu.hidden = true;
+  plusMenu.hidden = true;
+  tabPickerPopover.hidden = true;
+  modelPopover.hidden = true;
+  menuBtn.setAttribute('aria-expanded', 'false');
+  plusBtn.setAttribute('aria-expanded', 'false');
+  modelPill.setAttribute('aria-expanded', 'false');
+}
+
+function setPopoverPage(page) {
+  mpModelsPage.hidden = page !== 'models';
+  mpEffortPage.hidden = page !== 'effort';
+  mpProvidersPage.hidden = page !== 'providers';
+  mpConnectPage.hidden = page !== 'connect';
+  if (page === 'models') renderModelsList();
+  else if (page === 'providers') renderInitialProvidersList();
+}
+
+function openModelPopover(forcePage) {
+  closePopovers();
+  modelPopover.hidden = false;
+  modelPill.setAttribute('aria-expanded', 'true');
+  const page = forcePage || (anyConnected() ? 'models' : 'providers');
+  setPopoverPage(page);
+}
+
+function setSettingsTab(tab) {
+  const valid = ['general', 'models', 'voice', 'providers'];
+  settingsTab = valid.includes(tab) ? tab : 'general';
+  $$('#settingsTabs .m3-tab').forEach(btn => {
+    const active = btn.dataset.tab === settingsTab;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-selected', String(active));
+  });
+  for (const name of valid) {
+    const pane = $(`#tab-${name}`);
+    if (pane) pane.hidden = name !== settingsTab;
+  }
+  if (settingsTab === 'models') renderModelsManager();
+  else if (settingsTab === 'voice') renderVoiceOptions();
+  else if (settingsTab === 'general') syncGeneralTab();
+}
+
+function setView(view, tab) {
+  closePopovers();
+  currentView = view;
+  chatView.hidden = view !== 'chat';
+  historyView.hidden = view !== 'history';
+  settingsView.hidden = view !== 'settings';
+  backBtn.hidden = view === 'chat';
+  newChatTopBtn.hidden = view !== 'chat';
+  viewTitleEl.hidden = view === 'chat';
+  viewTitleEl.textContent = view === 'history' ? 'История' : (view === 'settings' ? 'Настройки' : '');
+  $('#composerFooter').hidden = view !== 'chat';
+  scrollDownBtn.hidden = view !== 'chat' || isNearBottom(180);
+  if (view === 'history') renderHistoryList();
+  else if (view === 'settings') setSettingsTab(tab || settingsTab);
+}
+
+function syncGeneralTab() {
+  $$('#modeSegGroup .segBtn').forEach(b => b.classList.toggle('active', b.dataset.modeVal === displayMode));
+  $$('#themeSegGroup .segBtn').forEach(b => b.classList.toggle('active', b.dataset.themeVal === themeMode));
+  $$('#widthSegGroup .segBtn').forEach(b => b.classList.toggle('active', (b.dataset.widthVal === 'wide') === isWide));
+  const hideWidth = hostKind === 'sidepanel';
+  const wf = $('#widthPrefField');
+  if (wf) wf.hidden = hideWidth;
+  const mw = $('#menuWidth');
+  if (mw) mw.hidden = hideWidth;
+}
+
+function applyTheme() {
+  const dark = themeMode === 'auto' ? systemDark : themeMode === 'dark';
+  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+  const iconName = themeMode === 'auto' ? 'auto' : (themeMode === 'dark' ? 'moon' : 'sun');
+  const labelMap = { auto: 'Тема: Авто', dark: 'Тема: Тёмная', light: 'Тема: Светлая' };
+  $('#menuThemeIcon').replaceChildren(searchIcon(iconName, 16));
+  $('#menuThemeLabel').textContent = labelMap[themeMode];
+  syncGeneralTab();
+}
+
+function applyWidthMenu() {
+  $('#menuWidthIcon').replaceChildren(searchIcon(isWide ? 'shrink' : 'expand', 16));
+  $('#menuWidthLabel').textContent = isWide ? 'Ширина: Широкая' : 'Ширина: Обычная';
+  syncGeneralTab();
+}
+
+function getCurrentProviderState() {
+  return providersState[activeProvider] || { connected: false, models: [], connection: '', hint: '' };
+}
+
+function anyConnected() {
+  return PROVIDERS.some(p => providersState[p]?.connected);
+}
+
+function getModelAndEffortFor(provider) {
+  const st = providersState[provider] || {};
+  const list = st.models || [];
+  if (!st.connected || !list.length) return { model: null, effort: '' };
+  const savedModel = modelsByProvider[provider];
+  const m = list.find(x => x.id === savedModel) || list.find(x => (x.levels || []).includes('low')) || list[0];
+  return { model: m, effort: getEffortFor(provider, m) };
+}
+
+function getEffortFor(provider, model) {
+  if (!model) return '';
+  const values = model.levels || [];
+  const key = provider + ':' + model.id;
+  const savedEff = effortByModel[key];
+  if (savedEff !== undefined && (savedEff === '' || values.includes(savedEff))) return savedEff;
+  return values.includes('low') ? 'low' : (values.includes('medium') ? 'medium' : '');
+}
+
+function shortModelLabel(provider, model) {
+  if (!model) return PROVIDER_META[provider]?.label || provider;
+  return (model.label || model.id)
+    .replace(/^Claude\s+/i, '')
+    .replace(/^Gemini\s+/i, '')
+    .replace(/^GigaChat-/i, 'Giga ')
+    .slice(0, 18);
+}
+
+function updateModelPill() {
+  const st = getCurrentProviderState();
+  if (!st.connected || !(st.models && st.models.length)) {
+    modelPillLogo.hidden = true;
+    modelPillLabel.textContent = anyConnected() ? 'Модель' : 'Подключить';
+    return;
+  }
+  const { model, effort } = getModelAndEffortFor(activeProvider);
+  modelPillLogo.hidden = false;
+  modelPillLogo.replaceChildren(providerIcon(activeProvider, 14));
+  const name = shortModelLabel(activeProvider, model);
+  modelPillLabel.textContent = effort ? `${name} · ${EFFORT_LABELS[effort] || effort}` : name;
+}
+
+// Page 1 (when connected): Direct Models List across all connected providers (respecting hiddenModels filter)
+function saveHiddenModels() {
+  chrome.storage.local.set({ hiddenModels: [...hiddenModels] }).catch(() => {});
+}
+
+function renderModelsList() {
+  mpModelList.replaceChildren();
+  const activePair = getModelAndEffortFor(activeProvider);
+  let hiddenCount = 0;
+
+  for (const p of PROVIDERS) {
+    const st = providersState[p];
+    if (!st?.connected || !(st.models && st.models.length)) continue;
+
+    for (const m of st.models) {
+      const mKey = p + ':' + m.id;
+      const isActive = p === activeProvider && activePair.model?.id === m.id;
+      if (hiddenModels.has(mKey) && !isActive) {
+        hiddenCount += 1;
+        continue;
+      }
+      const row = el('div', 'mpItemRow' + (isActive ? ' active' : ''));
+
+      const mainBtn = el('button', 'mpRowMain m3-layer');
+      mainBtn.type = 'button';
+      const badge = el('span', 'mpLogoBadge');
+      badge.dataset.p = p;
+      badge.append(providerIcon(p, 16));
+
+      const textWrap = el('span', 'mpRowText');
+      textWrap.append(el('span', 'mpRowTitle', m.label || m.id));
+      textWrap.append(el('span', 'mpRowSub', PROVIDER_META[p].label));
+      mainBtn.append(badge, textWrap);
+
+      if (isActive) {
+        const chk = el('span', 'mpRowCheck');
+        chk.append(searchIcon('tick', 15));
+        mainBtn.append(chk);
+      }
+
+      mainBtn.addEventListener('click', async e => {
+        if (!e.isTrusted) return;
+        activeProvider = p;
+        modelsByProvider[p] = m.id;
+        await chrome.storage.local.set({ activeProvider, modelsByProvider }).catch(() => {});
+        updateModelPill();
+        syncControls();
+        closePopovers();
+      });
+
+      row.append(mainBtn);
+
+      // Right-side Effort submenu button
+      const levels = m.levels || [];
+      if (levels.length) {
+        const curEff = getEffortFor(p, m);
+        const effBtn = el('button', 'mpEffortBtn m3-layer', EFFORT_LABELS[curEff] || 'Авто');
+        effBtn.type = 'button';
+        effBtn.title = 'Уровень рассуждения';
+        effBtn.append(searchIcon('chevronRight', 13));
+        effBtn.addEventListener('click', e => {
+          e.stopPropagation();
+          if (!e.isTrusted) return;
+          openEffortSubmenu(p, m);
+        });
+        row.append(effBtn);
+      }
+
+      mpModelList.append(row);
+    }
+  }
+
+  mpHiddenInfo.hidden = hiddenCount === 0;
+  if (hiddenCount > 0) mpHiddenInfo.textContent = `Скрыто: ${hiddenCount}`;
+}
+
+function renderModelsManager() {
+  const wrap = $('#modelsManageList');
+  wrap.replaceChildren();
+  const connected = PROVIDERS.filter(p => providersState[p]?.connected && providersState[p]?.models?.length);
+  $('#modelsEmptyHint').hidden = connected.length > 0;
+  if (!connected.length) return;
+
+  for (const p of connected) {
+    const st = providersState[p];
+    const activePair = getModelAndEffortFor(p);
+    const card = el('div', 'modelGroupCard');
+    const head = el('div', 'modelGroupHead');
+    const icon = el('span', 'cardIcon');
+    icon.append(providerIcon(p, 16));
+    const visibleCount = st.models.filter(m => !hiddenModels.has(p + ':' + m.id) || (p === activeProvider && activePair.model?.id === m.id)).length;
+    head.append(icon, el('span', 'modelGroupTitle', PROVIDER_META[p].label), el('span', 'modelGroupCount', `${visibleCount}/${st.models.length}`));
+    card.append(head);
+
+    for (const m of st.models) {
+      const mKey = p + ':' + m.id;
+      const isCurrentActive = p === activeProvider && activePair.model?.id === m.id;
+      const row = el('label', 'modelToggleRow' + (isCurrentActive ? ' activeModel' : ''));
+      const left = el('span', 'modelToggleName', m.label || m.id);
+      if (isCurrentActive) left.append(el('span', 'modelToggleMeta', '· активная'));
+
+      const sw = el('span', 'm3-switch');
+      const inp = document.createElement('input');
+      inp.type = 'checkbox';
+      inp.checked = isCurrentActive || !hiddenModels.has(mKey);
+      inp.disabled = isCurrentActive;
+      inp.addEventListener('change', () => {
+        if (inp.checked) hiddenModels.delete(mKey);
+        else hiddenModels.add(mKey);
+        saveHiddenModels();
+        renderModelsManager();
+      });
+      const track = el('span', 'm3-track');
+      track.append(el('span', 'm3-handle'));
+      sw.append(inp, track);
+
+      row.append(left, sw);
+      card.append(row);
+    }
+    wrap.append(card);
+  }
+}
+
+function applyModelsPreset(preset) {
+  if (preset === 'all') {
+    hiddenModels.clear();
+  } else {
+    hiddenModels.clear();
+    for (const p of PROVIDERS) {
+      const st = providersState[p];
+      if (!st?.connected || !st.models?.length) continue;
+      const activePair = getModelAndEffortFor(p);
+      st.models.forEach((m, idx) => {
+        const isCurrent = p === activeProvider && activePair.model?.id === m.id;
+        if (preset === 'top3' && idx >= 3 && !isCurrent) hiddenModels.add(p + ':' + m.id);
+        if (preset === 'active' && !isCurrent) hiddenModels.add(p + ':' + m.id);
+      });
+    }
+  }
+  saveHiddenModels();
+  renderModelsManager();
+  if (!modelPopover.hidden && !mpModelsPage.hidden) renderModelsList();
+}
+
+function updateGroqUi() {
+  const ok = !!voiceState.groq_connected;
+  const pill = $('#state-groq');
+  if (pill) { pill.textContent = ok ? 'Подключён' : 'Не подключён'; pill.classList.toggle('ok', ok); }
+  const hint = $('#hint-groq');
+  if (hint) hint.textContent = ok ? `Ключ: ${voiceState.groq_hint || 'активен'} · whisper-large-v3-turbo.` : 'Бесплатный быстрый Whisper (whisper-large-v3-turbo). Ключ шифруется в Windows DPAPI.';
+  const form = $('#form-groq');
+  if (form) form.hidden = ok;
+  const conn = $('#connected-groq');
+  if (conn) conn.hidden = !ok;
+}
+
+function renderVoiceOptions() {
+  const wrap = $('#voiceOptions');
+  wrap.replaceChildren();
+  const defs = [
+    ['auto', 'Авто', 'Groq (RU/EN автоязык) → Gemini → Диктовка Windows', true, 'Авто'],
+    ['groq', 'Groq Whisper', 'whisper-large-v3-turbo · автоязык RU/EN без окон Windows', !!voiceState.groq_connected, voiceState.groq_connected ? 'Подключён' : 'Нет ключа'],
+    ['gemini', 'Gemini 2.5 Flash', 'Аудио через API-ключ Gemini · автоязык RU/EN', !!providersState.gemini?.connected, providersState.gemini?.connected ? 'Подключён' : 'Нет ключа'],
+    ['windows', 'Диктовка Windows (Win+H)', 'Без ключей, но язык = текущая раскладка ПК; закрывается на ×', true, 'Встроен'],
+  ];
+  for (const [id, title, sub, enabled, badge] of defs) {
+    const btn = el('button', 'voiceOptionCard m3-layer' + (voiceProvider === id ? ' active' : ''));
+    btn.type = 'button';
+    btn.disabled = !enabled;
+    btn.setAttribute('role', 'radio');
+    btn.setAttribute('aria-checked', String(voiceProvider === id));
+    const txt = el('span', 'voiceOptText');
+    txt.append(el('span', 'voiceOptTitle', title), el('span', 'voiceOptSub', sub));
+    const pill = el('span', 'statePill' + (enabled && (id === 'gemini' || id === 'groq' || id === 'windows') ? ' ok' : ''), badge);
+    btn.append(txt, pill);
+    btn.addEventListener('click', () => {
+      if (!enabled) return;
+      voiceProvider = id;
+      chrome.storage.local.set({ voiceProvider }).catch(() => {});
+      renderVoiceOptions();
+    });
+    wrap.append(btn);
+  }
+  updateGroqUi();
+}
+
+function openEffortSubmenu(provider, model) {
+  effortTarget = { provider, modelId: model.id, label: model.label || model.id, levels: model.levels || [] };
+  $('#mpEffortLogo').replaceChildren(providerIcon(provider, 16));
+  $('#mpEffortTitle').textContent = effortTarget.label;
+  renderEffortPills();
+  setPopoverPage('effort');
+}
+
+function renderEffortPills() {
+  const key = effortTarget.provider + ':' + effortTarget.modelId;
+  const savedEff = effortByModel[key];
+  const cur = (savedEff !== undefined && (savedEff === '' || effortTarget.levels.includes(savedEff)))
+    ? savedEff
+    : (effortTarget.levels.includes('low') ? 'low' : (effortTarget.levels.includes('medium') ? 'medium' : ''));
+  effortPillsEl.replaceChildren();
+  for (const val of ['', ...effortTarget.levels]) {
+    const btn = el('button', 'effortPill m3-layer' + (val === cur ? ' active' : ''), EFFORT_LABELS[val] || val);
+    btn.type = 'button';
+    btn.addEventListener('click', async e => {
+      if (!e.isTrusted) return;
+      activeProvider = effortTarget.provider;
+      modelsByProvider[effortTarget.provider] = effortTarget.modelId;
+      effortByModel[key] = val;
+      await chrome.storage.local.set({ activeProvider, modelsByProvider, effortByModel }).catch(() => {});
+      updateModelPill();
+      renderEffortPills();
+    });
+    effortPillsEl.append(btn);
+  }
+}
+
+// Page 3 (shown ONLY when 0 providers connected): First-time connect list
+function renderInitialProvidersList() {
+  mpProviderList.replaceChildren();
+  for (const p of PROVIDERS) {
+    const meta = PROVIDER_META[p];
+    const row = el('div', 'mpItemRow');
+    const mainBtn = el('button', 'mpRowMain m3-layer');
+    mainBtn.type = 'button';
+    const badge = el('span', 'mpLogoBadge');
+    badge.dataset.p = p;
+    badge.append(providerIcon(p, 18));
+    const textWrap = el('span', 'mpRowText');
+    textWrap.append(el('span', 'mpRowTitle', meta.label));
+    textWrap.append(el('span', 'mpRowSub', p === 'openai' ? 'Вход через браузер' : 'API-ключ'));
+    mainBtn.append(badge, textWrap);
+    mainBtn.addEventListener('click', e => { if (e.isTrusted) openConnectSheet(p); });
+    row.append(mainBtn, el('span', 'mpConnectBadge', 'Вход'));
+    mpProviderList.append(row);
+  }
+}
+
+function openConnectSheet(provider) {
+  connectTargetProvider = provider;
+  const meta = PROVIDER_META[provider];
+  $('#mpConnectLogo').replaceChildren(providerIcon(provider, 16));
+  $('#mpConnectTitle').textContent = meta.label;
+  $('#mpConnectHint').textContent = meta.connectHint;
+  const isOauth = provider === 'openai';
+  const isGiga = provider === 'gigachat';
+  $('#mpOpenaiOauthBtn').hidden = !isOauth;
+  $('#mpBrowserLink').hidden = isOauth;
+  $('#mpConnectFields').hidden = isOauth;
+  $('#mpGigaScope').hidden = !isGiga;
+  $('#mpGigaTlsRow').hidden = !isGiga;
+  if (!isOauth) {
+    $('#mpBrowserLink').href = meta.keyUrl;
+    $('#mpBrowserLink').textContent = `Открыть ${meta.label} в браузере ↗`;
+    $('#mpKeyInput').placeholder = meta.placeholder;
+    $('#mpKeyInput').value = '';
+  }
+  setPopoverPage('connect');
+}
+
+function updateProviderUi() {
+  for (const p of PROVIDERS) {
+    const st = providersState[p] || {};
+    const pill = $(`#state-${p}`);
+    if (pill) {
+      pill.textContent = st.connected ? 'Подключён' : 'Не подключён';
+      pill.classList.toggle('ok', !!st.connected);
+    }
+    if (p === 'openai') {
+      $('#hint-openai').textContent = st.connected
+        ? (st.hint ? `Аккаунт: ${st.hint}. Подписка ChatGPT.` : 'Подписка ChatGPT подключена.')
+        : PROVIDER_META.openai.connectHint;
+      $('#btn-openai-login').hidden = !!st.connected;
+      $('#btn-openai-logout').hidden = !st.connected;
+      $('#link-openai-usage').hidden = !st.connected;
+    } else if (p === 'anthropic') {
+      $('#hint-anthropic').textContent = st.connected ? `Ключ: ${st.hint || 'активен'}.` : PROVIDER_META.anthropic.connectHint;
+      $('#form-anthropic').hidden = !!st.connected;
+      $('#connected-anthropic').hidden = !st.connected;
+    } else if (p === 'gemini') {
+      $('#hint-gemini').textContent = st.connected ? `Ключ: ${st.hint || 'активен'}.` : PROVIDER_META.gemini.connectHint;
+      $('#form-gemini').hidden = !!st.connected;
+      $('#connected-gemini').hidden = !st.connected;
+    } else if (p === 'gigachat') {
+      $('#hint-gigachat').textContent = st.connected ? `Scope: ${st.scope || st.hint || 'GIGACHAT_API_PERS'}.` : PROVIDER_META.gigachat.connectHint;
+      $('#form-gigachat').hidden = !!st.connected;
+      $('#connected-gigachat').hidden = !st.connected;
+      if (st.scope) $('#input-gigachat-scope').value = st.scope;
+      $('#input-gigachat-insecure').checked = !!st.insecure_tls;
+    }
+  }
+  updateModelPill();
+  renderGreetingAndSuggestions();
+  if (currentView === 'settings' && settingsTab === 'models') renderModelsManager();
+  if (currentView === 'settings' && settingsTab === 'voice') renderVoiceOptions();
+}
+
+function setStatus(active = false, text = '') {
+  statusEl.hidden = !active;
+  statusTextEl.textContent = text;
+  statusTextEl.hidden = !text;
+}
+
+function isNearBottom(threshold = 120) {
+  return chatView.scrollHeight - chatView.scrollTop - chatView.clientHeight < threshold;
+}
+
+function scrollBottom() {
+  chatView.scrollTop = chatView.scrollHeight;
+  scrollDownBtn.hidden = true;
+}
+
+function openLightbox(title, { imgUrl = '', text = '' } = {}) {
+  lightboxTitle.textContent = title || 'Превью';
+  lightboxImg.hidden = !imgUrl;
+  lightboxText.hidden = !text;
+  if (imgUrl) lightboxImg.src = imgUrl;
+  if (text) lightboxText.textContent = text;
+  mediaLightbox.hidden = false;
+}
+
+function closeLightbox() {
+  mediaLightbox.hidden = true;
+  lightboxImg.removeAttribute('src');
+  lightboxText.textContent = '';
+}
+
+function formatFileSize(bytes) {
+  if (bytes < 1024) return bytes + ' Б';
+  if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' КБ';
+  return (bytes / (1024 * 1024)).toFixed(1) + ' МБ';
+}
+
+function renderImageStrip() {
+  imageStrip.replaceChildren();
+  imageStrip.hidden = attachedImages.length === 0 && attachedFiles.length === 0;
+  for (const img of attachedImages) {
+    const wrap = el('div', 'imgThumb');
+    const im = document.createElement('img');
+    im.src = img.dataUrl;
+    im.alt = img.name || 'Скриншот';
+    wrap.title = 'Открыть изображение';
+    wrap.addEventListener('click', () => openLightbox(img.name || 'Скриншот', { imgUrl: img.dataUrl }));
+    const rm = el('button', 'imgRemove', '×');
+    rm.type = 'button';
+    rm.title = 'Убрать изображение';
+    rm.setAttribute('aria-label', 'Убрать изображение');
+    rm.addEventListener('click', e => {
+      e.stopPropagation();
+      attachedImages = attachedImages.filter(x => x.id !== img.id);
+      renderImageStrip();
+      syncControls();
+    });
+    wrap.append(im, rm);
+    imageStrip.append(wrap);
+  }
+  for (const f of attachedFiles) {
+    const chip = el('div', 'fileChip');
+    chip.title = 'Открыть превью файла';
+    const ic = el('span', 'fileChipIcon');
+    ic.append(searchIcon('page', 16));
+    const txt = el('span', 'fileChipText');
+    txt.append(el('span', 'fileChipName', f.name), el('span', 'fileChipSize', f.sizeLabel));
+    const rm = el('button', 'imgRemove', '×');
+    rm.type = 'button';
+    rm.title = 'Убрать файл';
+    rm.setAttribute('aria-label', 'Убрать файл');
+    rm.addEventListener('click', e => {
+      e.stopPropagation();
+      attachedFiles = attachedFiles.filter(x => x.id !== f.id);
+      renderImageStrip();
+      syncControls();
+    });
+    chip.addEventListener('click', () => {
+      const preview = f.text
+        ? f.text.slice(0, 6000)
+        : `Файл: ${f.name}\nРазмер: ${f.sizeLabel}\nТип: ${f.mime || 'документ'}\n\nСодержимое будет передано выбранной модели при отправке сообщения.`;
+      openLightbox(f.name, { text: preview });
+    });
+    chip.append(ic, txt, rm);
+    imageStrip.append(chip);
+  }
+}
+
+async function compressImageSource(blobOrDataUrl) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => {
+      const maxEdge = 1280;
+      let w = img.naturalWidth || img.width;
+      let h = img.naturalHeight || img.height;
+      if (!w || !h) return reject(new Error('empty'));
+      const scale = Math.min(1, maxEdge / Math.max(w, h));
+      w = Math.max(1, Math.round(w * scale));
+      h = Math.max(1, Math.round(h * scale));
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(img, 0, 0, w, h);
+      const outUrl = canvas.toDataURL('image/jpeg', 0.82);
+      const data = outUrl.split(',')[1] || '';
+      if (!data) return reject(new Error('encode'));
+      resolve({ id: crypto.randomUUID(), mime: 'image/jpeg', data, dataUrl: outUrl });
+    };
+    img.onerror = () => reject(new Error('decode'));
+    if (typeof blobOrDataUrl === 'string') {
+      img.src = blobOrDataUrl;
+    } else {
+      const reader = new FileReader();
+      reader.onload = () => { img.src = String(reader.result || ''); };
+      reader.onerror = () => reject(new Error('read'));
+      reader.readAsDataURL(blobOrDataUrl);
+    }
+  });
+}
+
+async function addImages(items) {
+  for (const item of items) {
+    if (attachedImages.length >= 4) break;
+    try {
+      const encoded = await compressImageSource(item);
+      if (item && typeof item === 'object' && item.name) encoded.name = item.name;
+      attachedImages.push(encoded);
+    } catch {}
+  }
+  renderImageStrip();
+  syncControls();
+}
+
+const TEXT_EXT_RE = /\.(txt|md|csv|tsv|json|xml|html?|py|js|mjs|ts|tsx|jsx|css|scss|sql|log|ya?ml|toml|ini|cfg|sh|ps1)$/i;
+
+async function addMixedFiles(fileList) {
+  const imgs = [];
+  const docs = [];
+  for (const f of fileList) {
+    if (f.type && f.type.startsWith('image/')) imgs.push(f);
+    else docs.push(f);
+  }
+  if (imgs.length) await addImages(imgs);
+  for (const f of docs) {
+    if (attachedFiles.length >= 3) break;
+    if (f.size > 1_200_000) {
+      notice('Файл слишком большой', `«${f.name}» превышает 1.2 МБ. Сожми или выдели нужную часть текста.`);
+      continue;
+    }
+    try {
+      const isText = (f.type && (f.type.startsWith('text/') || f.type === 'application/json' || f.type === 'application/xml')) || TEXT_EXT_RE.test(f.name);
+      if (isText) {
+        const text = await f.text();
+        attachedFiles.push({
+          id: crypto.randomUUID(),
+          name: f.name,
+          mime: f.type || 'text/plain',
+          data: '',
+          text: text.slice(0, 24000),
+          sizeLabel: formatFileSize(f.size),
+        });
+      } else {
+        const dataUrl = await new Promise((resolve, reject) => {
+          const r = new FileReader();
+          r.onload = () => resolve(String(r.result || ''));
+          r.onerror = () => reject(new Error('read'));
+          r.readAsDataURL(f);
+        });
+        const data = dataUrl.split(',')[1] || '';
+        if (!data) continue;
+        attachedFiles.push({
+          id: crypto.randomUUID(),
+          name: f.name,
+          mime: f.type || 'application/octet-stream',
+          data,
+          text: '',
+          sizeLabel: formatFileSize(f.size),
+        });
+      }
+    } catch {}
+  }
+  renderImageStrip();
+  syncControls();
+}
+
+function renderTabsPicker(tabs) {
+  cachedTabs = [...(tabs || [])].sort((a, b) => Number(!!b.active) - Number(!!a.active));
+  filterTabsPicker();
+}
+
+function filterTabsPicker() {
+  const q = (tabPickerSearch.value || '').trim().toLowerCase();
+  const list = cachedTabs.filter(t => !q || (t.title || '').toLowerCase().includes(q) || (t.domain || '').toLowerCase().includes(q));
+  tabPickerList.replaceChildren();
+  if (!list.length) {
+    tabPickerList.append(el('div', 'emptyHint', cachedTabs.length ? 'Ничего не найдено.' : 'Нет доступных вкладок.'));
+    return;
+  }
+  for (const t of list) {
+    const isExtraAttached = extraTabs.some(x => x.tabId === t.id);
+    const isAttachedNow = t.active ? attached : isExtraAttached;
+    const btn = el('button', 'menuItem m3-layer');
+    btn.type = 'button';
+    btn.setAttribute('role', 'menuitem');
+    const ic = el('span', 'miIcon');
+    ic.append(searchIcon(t.active ? 'page' : tabIconForDomain(t.domain), 15));
+    const txt = el('span', 'mpRowText');
+    txt.append(el('span', 'tabPickTitle', t.title + (t.active ? ' (текущая)' : '')));
+    if (t.domain) txt.append(el('span', 'tabPickSub', t.domain));
+    btn.append(ic, txt);
+    if (isAttachedNow) btn.append(el('span', 'tabPickCheck', '✓'));
+    btn.addEventListener('click', () => {
+      closePopovers();
+      if (t.active) {
+        attached = true;
+        updateAttachUi();
+        fetchContextViaWorker(t.id);
+        return;
+      }
+      if (isExtraAttached) {
+        extraTabs = extraTabs.filter(x => x.tabId !== t.id);
+        updateAttachUi();
+        return;
+      }
+      if (extraTabs.length >= 5) {
+        notice('Достигнут лимит вкладок', 'Можно прикрепить до 5 дополнительных вкладок одновременно.');
+        return;
+      }
+      // Optimistically show split chip immediately, then hydrate page excerpt asynchronously
+      extraTabs.push({
+        tabId: t.id,
+        title: t.title || t.domain || 'Вкладка',
+        domain: t.domain || '',
+        url: t.url || '',
+        selection: '',
+        excerpt: '',
+        links: [],
+        product: null,
+      });
+      updateAttachUi();
+      chrome.runtime.sendMessage({ type: 'glint-attach-tab', tabId: t.id }, res => {
+        if (chrome.runtime.lastError || !res?.pageContext) return;
+        const target = extraTabs.find(x => x.tabId === t.id);
+        if (!target) return;
+        target.title = res.pageContext.title || target.title;
+        target.domain = res.pageContext.domain || target.domain;
+        target.url = res.pageContext.url || target.url;
+        target.selection = res.pageContext.selection || '';
+        target.excerpt = res.pageContext.excerpt || '';
+        target.links = Array.isArray(res.pageContext.links) ? res.pageContext.links : [];
+        target.product = res.pageContext.product || null;
+        updateAttachUi();
+      });
+    });
+    tabPickerList.append(btn);
+  }
+}
+
+function syncControls() {
+  const st = getCurrentProviderState();
+  const generating = busy === 'ask';
+  const canSend = st.connected && !!(st.models && st.models.length) && !busy && !pending;
+  sendBtn.disabled = !generating && !(canSend && (inputEl.value.trim() || attachedImages.length > 0 || attachedFiles.length > 0));
+  setSendIcon(generating ? 'stop' : 'send');
+  voiceBtn.classList.toggle('transcribing', busy === 'transcribe');
+  $('#refreshModelsBtn').disabled = !!busy || !st.connected;
+  if (lastRetryBtn) lastRetryBtn.disabled = !canSend;
+  $$('.quickChip').forEach(b => { b.disabled = !canSend; });
+}
+
+function makeBtn(parent, label, cls, fn, iconName) {
+  const b = el('button', cls, label);
+  b.type = 'button';
+  if (iconName) b.prepend(searchIcon(iconName, 14));
+  b.addEventListener('click', e => { if (e.isTrusted) fn(b); });
+  parent.append(b);
+  return b;
+}
+
+function notice(title, text, actions = []) {
+  setStatus();
+  problemEl.hidden = false;
+  $('#problemTitle').textContent = title;
+  $('#problemText').textContent = text;
+  const wrap = $('#problemActions');
+  wrap.replaceChildren();
+  actions.forEach(([label, fn, icon, primary]) => {
+    makeBtn(wrap, label, primary ? 'primaryBtn m3-layer' : 'ghostBtn m3-layer', fn, icon);
+  });
+  syncControls();
+  scrollBottom();
+}
+
+function addUserBubble(text, turnIndex) {
+  homeHero.hidden = true;
+  const wrap = el('div', 'questionWrap');
+  const bubble = el('div', 'question', text);
+  const tools = el('div', 'qTools');
+  makeBtn(tools, 'Изменить', '', () => {
+    if (busy) return;
+    inputEl.value = text;
+    resizeInput();
+    inputEl.focus();
+    if (turnIndex === history.length - 2) {
+      history.splice(-2);
+      wrap.remove();
+      while (threadEl.lastElementChild && !threadEl.lastElementChild.classList.contains('questionWrap')) {
+        threadEl.lastElementChild.remove();
+      }
+      lastChips = lastRetryBtn = null;
+    }
+    syncControls();
+  }, 'edit');
+  wrap.append(bubble, tools);
+  threadEl.append(wrap);
+  lastUserPrompt = text;
+  return wrap;
+}
+
+function saveCurrentChat() {
+  if (!history.length) return;
+  if (!currentChatId) currentChatId = crypto.randomUUID();
+  const title = (history[0].content || 'Чат').replace(/\s+/g, ' ').trim().slice(0, 64);
+  const { model } = getModelAndEffortFor(activeProvider);
+  const entry = {
+    id: currentChatId,
+    title,
+    provider: activeProvider,
+    modelLabel: model?.label || PROVIDER_META[activeProvider]?.label || '',
+    updatedAt: Date.now(),
+    history: history.slice(-20),
+  };
+  recentChats = [entry, ...recentChats.filter(c => c.id !== currentChatId)].slice(0, 20);
+  chrome.storage.local.set({
+    recentChats,
+    activeSession: { chatId: currentChatId, history: entry.history, updatedAt: entry.updatedAt },
+  }).catch(() => {});
+}
+
+function renderHistoryList() {
+  const listEl = $('#historyList');
+  listEl.replaceChildren();
+  $('#historyEmpty').hidden = recentChats.length > 0;
+  $('#clearHistoryBtn').hidden = recentChats.length === 0;
+  for (const chat of recentChats) {
+    const item = el('div', 'historyItem m3-layer');
+    const meta = el('div', 'historyMeta');
+    meta.append(el('div', 'historyTitle', chat.title));
+    const dt = new Date(chat.updatedAt || Date.now());
+    meta.append(el('div', 'historySub', dt.toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' }) + ' · ' + (chat.modelLabel || 'AI')));
+    const del = el('button', 'iconBtn m3-layer');
+    del.type = 'button';
+    del.title = 'Удалить';
+    del.append(searchIcon('trash', 15));
+    del.addEventListener('click', e => {
+      e.stopPropagation();
+      recentChats = recentChats.filter(c => c.id !== chat.id);
+      chrome.storage.local.set({ recentChats }).catch(() => {});
+      renderHistoryList();
+    });
+    item.append(meta, del);
+    item.addEventListener('click', () => {
+      currentChatId = chat.id;
+      history = [...(chat.history || [])];
+      pending = '';
+      chrome.storage.local.set({
+        activeSession: { chatId: currentChatId, history: history.slice(-20), updatedAt: Date.now() },
+      }).catch(() => {});
+      renderSavedHistory(history);
+      setView('chat');
+      syncControls();
+    });
+    listEl.append(item);
+  }
+}
+
+function renderSavedHistory(items) {
+  threadEl.replaceChildren();
+  lastChips = lastRetryBtn = null;
+  problemEl.hidden = true;
+  homeHero.hidden = items.length > 0;
+  for (let i = 0; i < items.length; i += 2) {
+    if (items[i]) addUserBubble(items[i].content, i);
+    if (items[i + 1]) {
+      const ans = el('div', 'answer');
+      renderMarkdown(ans, items[i + 1].content, { streaming: false, makeCopyIcon: n => searchIcon(n, 12) });
+      threadEl.append(ans);
+    }
+  }
+  scrollBottom();
+}
+
+function scheduleMarkdownRender() {
+  if (renderTimer) return;
+  renderTimer = requestAnimationFrame(() => {
+    renderTimer = 0;
+    if (!draft) return;
+    const near = isNearBottom(130);
+    renderMarkdown(draft.answer, draft.text, { streaming: true, makeCopyIcon: n => searchIcon(n, 12) });
+    if (near) scrollBottom();
+  });
+}
+
+function stopElapsedTick() { if (tickTimer) { clearInterval(tickTimer); tickTimer = 0; } }
+
+function formatTelemetry(usage, elapsedMs) {
+  const parts = [];
+  if (typeof elapsedMs === 'number' && elapsedMs >= 0) parts.push((elapsedMs / 1000).toFixed(elapsedMs >= 10000 ? 0 : 1) + 's');
+  if (usage && (usage.input_tokens || usage.output_tokens)) parts.push(((usage.input_tokens || 0) + (usage.output_tokens || 0)) + ' tok');
+  return parts.join(' · ');
+}
+
+function finishDraft(complete, usage, elapsedMs) {
+  stopElapsedTick();
+  if (renderTimer) { cancelAnimationFrame(renderTimer); renderTimer = 0; }
+  if (!draft) return;
+  const d = draft;
+  draft = null;
+  if (d.thinkingBox) {
+    const sum = d.thinkingBox.querySelector('summary');
+    if (sum) sum.textContent = 'Рассуждение';
+    if (!d.thinkingText) d.thinkingBox.remove();
+  }
+  if (!d.text) { d.meta.remove(); d.answer.remove(); return; }
+  renderMarkdown(d.answer, d.text, { streaming: false, makeCopyIcon: n => searchIcon(n, 12) });
+  const tele = formatTelemetry(usage, elapsedMs);
+  if (tele && d.teleEl) d.teleEl.textContent = tele;
+  if (!complete && d.teleEl) d.teleEl.textContent = (tele ? tele + ' · ' : '') + 'прервано';
+  if (complete) {
+    history.push({ role: 'user', content: pending }, { role: 'assistant', content: d.text });
+    pending = '';
+    saveCurrentChat();
+  }
+  lastChips?.remove();
+  lastChips = null;
+  const tools = el('div', 'replyTools');
+  makeBtn(tools, 'Копировать', 'm3-layer', async b => {
+    try {
+      await navigator.clipboard.writeText(d.text);
+      b.replaceChildren(searchIcon('tick', 13), document.createTextNode('Скопировано'));
+      setTimeout(() => b.replaceChildren(searchIcon('copy', 13), document.createTextNode('Копировать')), 1500);
+    } catch { b.textContent = 'Ctrl+C'; }
+  }, 'copy');
+  if (complete) {
+    lastRetryBtn = makeBtn(tools, 'Ещё раз', 'm3-layer', () => {
+      const st = getCurrentProviderState();
+      if (!st.connected || busy || pending || history.length < 2) return;
+      pending = history[history.length - 2].content;
+      history.splice(-2);
+      d.meta.remove(); d.thinkingBox?.remove(); d.answer.remove(); tools.remove();
+      lastChips?.remove(); lastChips = lastRetryBtn = null;
+      ask();
+    }, 'retry');
+  }
+  threadEl.append(tools);
+  if (complete) {
+    const chips = el('div', 'quickChips');
+    for (const [label, prompt] of QUICK_CHIPS) {
+      makeBtn(chips, label, 'quickChip m3-layer', () => { if (!busy && !pending) { inputEl.value = prompt; submit(); } });
+    }
+    threadEl.append(chips);
+    lastChips = chips;
+  }
+}
+
+function setGroqFeedback(text = '', kind = '') {
+  const box = $('#groqFeedback');
+  if (!box) return;
+  box.textContent = text;
+  box.hidden = !text;
+  box.className = 'cardFeedback' + (kind ? ' ' + kind : '');
+}
+
+function safeCardUrl(url) {
+  return typeof url === 'string' && /^https?:\/\/[^\s<>"]+$/i.test(url.trim()) ? url.trim() : '';
+}
+
+function safeDataThumb(uri) {
+  return typeof uri === 'string' && /^data:image\/(?:png|jpeg|webp|gif|avif);base64,[A-Za-z0-9+/=]+$/.test(uri) ? uri : '';
+}
+
+function renderProductCards(container, payload) {
+  if (!container || !payload) return;
+  container.replaceChildren();
+  const thumbs = payload.thumbs && typeof payload.thumbs === 'object' ? payload.thumbs : {};
+  const exact = Array.isArray(payload.exact) ? payload.exact : [];
+  const alts = Array.isArray(payload.alternatives) ? payload.alternatives : [];
+  const markets = Array.isArray(payload.marketplaces) ? payload.marketplaces : [];
+  if (!exact.length && !alts.length && !markets.length) return;
+
+  const wrap = el('div', 'vcWrap');
+
+  const makeCard = item => {
+    const href = safeCardUrl(item.url);
+    const card = document.createElement(href ? 'a' : 'div');
+    card.className = 'vcCard' + (item.is_current ? ' current' : '');
+    if (href) {
+      card.href = href;
+      card.target = '_blank';
+      card.rel = 'noopener noreferrer';
+    }
+    const thumbUri = item.thumb_key ? safeDataThumb(thumbs[item.thumb_key]) : '';
+    const thumbWrap = el('div', 'vcThumb' + (thumbUri ? '' : ' vcThumbPlaceholder'));
+    if (thumbUri) {
+      const im = document.createElement('img');
+      im.src = thumbUri;
+      im.alt = item.title || 'Товар';
+      thumbWrap.append(im);
+    } else {
+      thumbWrap.append(searchIcon('tag', 18));
+    }
+
+    const body = el('div', 'vcBody');
+    const top = el('div', 'vcTop');
+    top.append(el('span', 'vcName', item.title || item.store || 'Товар'));
+    if (item.price_text) top.append(el('span', 'vcPrice', item.price_text));
+    body.append(top);
+    if (item.specs) body.append(el('div', 'vcSpecs', item.specs));
+
+    const foot = el('div', 'vcFoot');
+    if (item.store) foot.append(el('span', 'vcStore', item.store));
+    if (item.is_current) foot.append(el('span', 'vcTagCur', 'Текущий'));
+    if (item.savings_text) foot.append(el('span', 'vcSave', item.savings_text));
+    body.append(foot);
+
+    card.append(thumbWrap, body);
+    if (href) card.append(el('span', 'vcArrow', '↗'));
+    return card;
+  };
+
+  if (exact.length) {
+    const sec = el('div', 'vcSection');
+    const head = el('div', 'vcHead');
+    const titleRow = el('div', 'vcTitleRow');
+    titleRow.append(searchIcon('tag', 14), document.createTextNode('Этот же товар в магазинах'));
+    head.append(titleRow);
+    const bestSave = exact.find(o => o.savings_text)?.savings_text;
+    head.append(el('span', 'vcBadge' + (bestSave ? ' save' : ''), bestSave || `${exact.length} предл.`));
+    const list = el('div', 'vcList');
+    exact.forEach(item => list.append(makeCard(item)));
+    sec.append(head, list);
+    wrap.append(sec);
+  }
+
+  if (alts.length) {
+    const sec = el('div', 'vcSection');
+    const head = el('div', 'vcHead');
+    const titleRow = el('div', 'vcTitleRow');
+    titleRow.append(searchIcon('globe', 14), document.createTextNode('Альтернативы того же класса'));
+    head.append(titleRow, el('span', 'vcBadge', `${alts.length} мод.`));
+    const list = el('div', 'vcList');
+    alts.forEach(item => list.append(makeCard(item)));
+    sec.append(head, list);
+    wrap.append(sec);
+  }
+
+  if (markets.length) {
+    const mRow = el('div', 'vcMarkets');
+    for (const m of markets) {
+      const href = safeCardUrl(m.url);
+      if (!href) continue;
+      const chip = el('a', 'vcMarketChip m3-layer', `${m.label} ↗`);
+      chip.href = href;
+      chip.target = '_blank';
+      chip.rel = 'noopener noreferrer';
+      mRow.append(chip);
+    }
+    if (mRow.childElementCount) wrap.append(mRow);
+  }
+
+  container.append(wrap);
+}
+
+function ask() {
+  const st = getCurrentProviderState();
+  const { model, effort } = getModelAndEffortFor(activeProvider);
+  if (!pending || !st.connected || !model || busy) return;
+  homeHero.hidden = true;
+  if (lastRetryBtn) { lastRetryBtn.remove(); lastRetryBtn = null; }
+  lastChips?.remove(); lastChips = null;
+
+  const meta = el('div', 'meta');
+  meta.append(providerIcon(activeProvider, 13), el('span', 'modelName', model.label || model.id));
+  if (effort) meta.append(el('span', '', '· ' + (EFFORT_LABELS[effort] || effort)));
+  const teleEl = el('span', 'telemetry', '0.0s');
+  meta.append(teleEl);
+
+  const thinkingBox = el('details', 'thinking');
+  const thinkingSummary = el('summary', '', 'Рассуждает…');
+  const thinkingBody = el('div', 'thinkingBody');
+  thinkingBox.append(thinkingSummary, thinkingBody);
+  thinkingBox.hidden = true;
+
+  const cardsHost = el('div', 'vcHost');
+  const answer = el('div', 'answer');
+  threadEl.append(meta, thinkingBox, cardsHost, answer);
+
+  const startedAt = performance.now();
+  draft = { meta, teleEl, thinkingBox, thinkingBody, thinkingText: '', cardsHost, cards: null, answer, text: '', startedAt };
+  stopElapsedTick();
+  tickTimer = setInterval(() => {
+    if (!draft) return stopElapsedTick();
+    draft.teleEl.textContent = ((performance.now() - draft.startedAt) / 1000).toFixed(1) + 's';
+  }, 150);
+
+  const packet = { provider: activeProvider, connection: st.connection, model: model.id, effort, input: [...history, { role: 'user', content: pending }] };
+  const sys = buildSystemPrompt();
+  if (sys) packet.system = sys;
+  const isShopping = nextAskShopping || (attached && panelMode === 'page' && /(?:найд[иё]|поищ|дешевл|выгодн|где купить|сравни цен|cheaper|best price)/i.test(pending));
+  nextAskShopping = false;
+  if (isShopping && pageContext) {
+    packet.shopping = true;
+    packet.page_product = {
+      title: pageContext.title || '',
+      url: pageContext.url || '',
+      domain: pageContext.domain || '',
+      excerpt: (pageContext.excerpt || '').slice(0, 2600),
+      ...(pageContext.product || {}),
+    };
+  }
+  if (attachedImages.length) {
+    packet.images = attachedImages.map(({ mime, data }) => ({ mime, data }));
+    attachedImages = [];
+  }
+  if (attachedFiles.length) {
+    packet.files = attachedFiles.map(({ name, mime, data, text }) => ({ name, mime, data, text }));
+    attachedFiles = [];
+  }
+  renderImageStrip();
+  run('ask', packet);
+}
+
+function submit() {
+  if (busy === 'ask') return stop();
+  if (!anyConnected()) { openModelPopover('providers'); return; }
+  const st = getCurrentProviderState();
+  const hasContent = !!inputEl.value.trim() || attachedImages.length > 0 || attachedFiles.length > 0;
+  if (!st.connected || busy || pending || !hasContent) return;
+  stopWinDictateVisual();
+  closePopovers();
+  if (currentView !== 'chat') setView('chat');
+  const noteParts = [];
+  if (attachedImages.length) noteParts.push(`${attachedImages.length} фото`);
+  if (attachedFiles.length) noteParts.push(attachedFiles.map(f => f.name).join(', '));
+  const fallbackPrompt = attachedFiles.length ? 'Изучи прикреплённый файл и выдели главное.' : 'Посмотри на прикреплённое изображение и объясни главное.';
+  pending = inputEl.value.trim() || fallbackPrompt;
+  inputEl.value = '';
+  resizeInput();
+  addUserBubble(pending + (noteParts.length ? ` [${noteParts.join(' · ')}]` : ''), history.length);
+  ask();
+}
+
+function newChat() {
+  if (busy === 'ask') stop();
+  closePopovers();
+  history = []; currentChatId = ''; pending = '';
+  lastChips = lastRetryBtn = null;
+  threadEl.replaceChildren();
+  problemEl.hidden = true;
+  chrome.storage.local.set({ activeSession: { chatId: '', history: [], updatedAt: Date.now() } }).catch(() => {});
+  setView('chat');
+  renderGreetingAndSuggestions();
+  syncControls();
+  inputEl.focus();
+}
+
+const REASONS = {
+  bridge: 'Не удалось запустить модуль Windows. Проверь native/register.ps1 и перезагрузи расширение.',
+  lost: 'Модуль Windows завершился без ответа. Перезагрузи расширение.',
+  changed: 'В другой вкладке обновилось подключение. Нажми «Обновить».',
+  identity: 'Не удалось подтвердить аккаунт OpenAI. Повтори вход.',
+  plan: 'При входе разреши использовать свой тариф ChatGPT.',
+  denied: 'Провайдер отклонил доступ. Проверь тариф, ключ или регион.',
+  login: 'Требуется повторный вход в ChatGPT.',
+  auth_key: 'Неверный API-ключ или Authorization Key. Проверь настройки.',
+  tls: 'Ошибка TLS-сертификата GigaChat. Включи обход проверки НУЦ в настройках GigaChat.',
+  voice_unavailable: 'Не удалось запустить голосовой ввод. Проверь микрофон или выбери другой источник в настройках голоса.',
+  cancelled: 'Вход отменён.',
+  expired: 'Время ожидания входа истекло.',
+  busy: 'В другой панели уже идёт подключение.',
+  storage: 'Не удалось открыть защищённое хранилище Windows DPAPI.',
+  limit: 'Достигнут лимит использования/квоты.',
+  unavailable: 'Использование тарифа сейчас недоступно.',
+  rate: 'Слишком много запросов (429). Подожди немного.',
+  network: 'Не удалось связаться с сервером. Проверь сеть.',
+  server: 'Сервер провайдера временно недоступен.',
+  model: 'Модель недоступна. Обнови список моделей.',
+  empty: 'Провайдер не вернул доступных моделей.',
+  effort: 'Этот уровень рассуждения не поддерживается моделью.',
+  interrupted: 'Ответ прервался до завершения.',
+  noText: 'Модель не прислала текстовый ответ.',
+  size: 'Запрос слишком большой.',
+  request: 'Провайдер отклонил запрос.',
+  stopped: 'Остановлено.',
+  internal: 'Ошибка локального модуля.',
+};
+
+function fail(code) {
+  const isVoiceAuth = code === 'auth_key' && (lastOp === 'transcribe' || lastOp === 'voice_config');
+  const text = isVoiceAuth
+    ? 'Ключ Groq Whisper недействителен или не сохранён. Введи ключ gsk_… в Настройках → Голос.'
+    : (REASONS[code] || REASONS.internal);
+  if (lastOp === 'voice_config') {
+    const gb = $('#btn-groq-connect');
+    if (gb) { gb.disabled = false; gb.textContent = 'Подключить'; }
+    setGroqFeedback(text, 'error');
+  }
+  busy = '';
+  inputEl.hidden = false;
+  composerWave.hidden = true;
+  stopWinDictateVisual();
+  finishDraft(false);
+  const actions = [];
+  const st = getCurrentProviderState();
+  if (isVoiceAuth) actions.push(['Голос', () => setView('settings', 'voice'), 'mic', true]);
+  else if (code === 'auth_key' || code === 'tls') actions.push(['Настройки', () => setView('settings', 'providers'), 'sliders', true]);
+  if (code === 'voice_unavailable') {
+    actions.push(['Голос', () => setView('settings', 'voice'), 'mic', true]);
+  } else if (!isVoiceAuth && st.connected && pending) {
+    actions.push(['Повторить', ask, 'retry', !actions.length]);
+    actions.push(['Изменить', () => { inputEl.value = pending; pending = ''; problemEl.hidden = true; resizeInput(); syncControls(); inputEl.focus(); }, 'edit', false]);
+  } else if (!isVoiceAuth && code === 'login') {
+    actions.push(['Войти в ChatGPT', () => run('login', { provider: 'openai' }), 'openai', true]);
+  } else if (!isVoiceAuth) {
+    actions.push(['Обновить', () => run('status', { provider: activeProvider }), 'refresh', !actions.length]);
+  }
+  notice(code === 'stopped' ? 'Остановлено' : 'Не удалось продолжить', text, actions);
+}
+
+function disconnect() { const old = wire; wire = null; old?.disconnect(); }
+function stop() { disconnect(); fail('stopped'); }
+
+function applyProvidersPayload(payload) {
+  if (payload?.voice && typeof payload.voice === 'object') {
+    voiceState = {
+      groq_connected: !!payload.voice.groq_connected,
+      groq_hint: payload.voice.groq_hint || '',
+    };
+  }
+  if (!payload?.providers) return;
+  providersState = { ...providersState, ...payload.providers };
+  // Cache ONLY non-secret UI snapshot for instant zero-flicker first paint (never tokens/keys/connection nonces).
+  const snapshot = {};
+  for (const p of PROVIDERS) {
+    const st = providersState[p] || {};
+    snapshot[p] = {
+      connected: !!st.connected,
+      hint: st.hint || '',
+      models: Array.isArray(st.models) ? st.models : [],
+      scope: st.scope || '',
+      insecure_tls: !!st.insecure_tls,
+    };
+  }
+  chrome.storage.local.set({ providersCache: snapshot, voiceCache: voiceState }).catch(() => {});
+}
+
+async function onProvidersReady(msg, op) {
+  busy = '';
+  statusSynced = true;
+  setStatus();
+  applyProvidersPayload(msg);
+  if (msg.type === 'ready' && msg.provider) {
+    activeProvider = msg.provider;
+    await chrome.storage.local.set({ activeProvider }).catch(() => {});
+  } else if (msg.active && !providersState[activeProvider]?.connected) {
+    activeProvider = msg.active;
+  } else if (!providersState[activeProvider]?.connected) {
+    const first = PROVIDERS.find(p => providersState[p]?.connected);
+    if (first) activeProvider = first;
+  }
+  updateProviderUi();
+  if (op === 'connect') {
+    if (msg.provider === 'anthropic') $('#input-anthropic-key').value = '';
+    if (msg.provider === 'gemini') $('#input-gemini-key').value = '';
+    if (msg.provider === 'gigachat') $('#input-gigachat-key').value = '';
+    $('#mpKeyInput').value = '';
+    closePopovers(); setView('chat');
+  }
+  if (op === 'login') { closePopovers(); setView('chat'); }
+  if (op === 'models' && !modelPopover.hidden && !mpModelsPage.hidden) renderModelsList();
+  if (!anyConnected()) { renderGreetingAndSuggestions(); syncControls(); return; }
+  problemEl.hidden = true;
+  const st = getCurrentProviderState();
+  if (st.error) { fail(st.error); return; }
+  if (op === 'status' && panelMode === 'search' && pending && !history.length && autoSend) ask();
+  renderGreetingAndSuggestions();
+  syncControls();
+  if (currentView === 'chat') inputEl.focus({ preventScroll: true });
+}
+
+function run(op, data = {}) {
+  if (busy || !initialized) return;
+  busy = op;
+  lastOp = op;
+  problemEl.hidden = true;
+  syncControls();
+  if (op !== 'status') {
+    if (op === 'transcribe') {
+      inputEl.hidden = true;
+      composerWave.hidden = false;
+      setStatus(false);
+    } else if (op === 'win_dictate') {
+      setStatus(false);
+    } else {
+      inputEl.hidden = false;
+      composerWave.hidden = true;
+      setStatus(true, '');
+      if (op === 'ask') scrollBottom();
+    }
+  }
+
+  try {
+    const packet = { op, ...data };
+    if (new TextEncoder().encode(JSON.stringify(packet)).length > 1_900_000) return fail('size');
+    const port = chrome.runtime.connectNative(HOST);
+    wire = port;
+    port.onDisconnect.addListener(() => {
+      const error = chrome.runtime.lastError?.message || '';
+      if (wire !== port) return;
+      wire = null;
+      fail(error ? 'bridge' : 'lost');
+    });
+    port.onMessage.addListener(msg => {
+      if (wire !== port) return;
+      if (msg.type === 'stage') {
+        setStatus(true, '');
+        return;
+      }
+      if (msg.type === 'cards' && draft?.cardsHost) {
+        draft.cards = msg;
+        renderProductCards(draft.cardsHost, msg);
+        scrollBottom();
+        return;
+      }
+      if (msg.type === 'thinking' && draft) {
+        draft.thinkingBox.hidden = false;
+        if (msg.text) {
+          draft.thinkingText += msg.text;
+          draft.thinkingBody.textContent = draft.thinkingText;
+          draft.thinkingBody.scrollTop = draft.thinkingBody.scrollHeight;
+        }
+        return;
+      }
+      if (msg.type === 'delta' && draft) {
+        setStatus();
+        draft.text += msg.text;
+        scheduleMarkdownRender();
+        return;
+      }
+      disconnect();
+      if (msg.type === 'providers' || msg.type === 'ready') {
+        onProvidersReady(msg, op).catch(() => fail('internal'));
+        return;
+      }
+      busy = '';
+      setStatus();
+      inputEl.hidden = false;
+      composerWave.hidden = true;
+      if (msg.type === 'dictate_triggered') {
+        syncControls();
+        return;
+      }
+      if (msg.type === 'voice_ready') {
+        const gb = $('#btn-groq-connect');
+        if (gb) { gb.disabled = false; gb.textContent = 'Подключить'; }
+        applyProvidersPayload({ voice: msg.voice });
+        if (msg.voice?.groq_connected && voiceProvider !== 'groq') {
+          voiceProvider = 'groq';
+          chrome.storage.local.set({ voiceProvider }).catch(() => {});
+        } else if (!msg.voice?.groq_connected && voiceProvider === 'groq') {
+          voiceProvider = 'auto';
+          chrome.storage.local.set({ voiceProvider }).catch(() => {});
+        }
+        $('#input-groq-key').value = '';
+        setGroqFeedback(msg.voice?.groq_connected ? 'Подключён и выбран для голосового ввода (RU/EN).' : '', msg.voice?.groq_connected ? 'ok' : '');
+        updateGroqUi();
+        if (currentView === 'settings' && settingsTab === 'voice') renderVoiceOptions();
+        syncControls();
+        return;
+      }
+      if (msg.type === 'transcript') {
+        if (msg.text) {
+          const prefix = inputEl.value ? inputEl.value.trimEnd() + ' ' : '';
+          inputEl.value = prefix + msg.text;
+          resizeInput();
+          inputEl.focus();
+        }
+        syncControls();
+        return;
+      }
+      if (msg.type === 'signedOut') {
+        applyProvidersPayload(msg);
+        if (!providersState[activeProvider]?.connected) {
+          const next = PROVIDERS.find(p => providersState[p]?.connected);
+          if (next) activeProvider = next;
+        }
+        updateProviderUi();
+        closePopovers();
+        syncControls();
+        return;
+      }
+      if (msg.type === 'done' && draft?.text) {
+        const near = isNearBottom(130);
+        finishDraft(true, msg.usage, msg.elapsed_ms);
+        syncControls();
+        if (near) scrollBottom();
+        if (document.hasFocus()) inputEl.focus({ preventScroll: true });
+        return;
+      }
+      fail(msg.code || 'interrupted');
+    });
+    port.postMessage(packet);
+  } catch { disconnect(); fail('bridge'); }
+}
+
+function resizeInput() { inputEl.style.height = 'auto'; inputEl.style.height = inputEl.scrollHeight + 'px'; }
+function hidePanel() {
+  if (recording) stopVoice();
+  closePopovers();
+  if (hostKind !== 'overlay') {
+    window.close();
+    return;
+  }
+  try { source?.postMessage({ type: 'hide' }); } catch {}
+}
+
+// Voice Input: auto (Groq -> Gemini -> Windows Win+H), Groq Whisper, Gemini, Windows Win+H
+function resolveVoiceProvider() {
+  if (voiceProvider === 'windows') return 'windows';
+  if (voiceProvider === 'groq' && voiceState.groq_connected) return 'groq';
+  if (voiceProvider === 'gemini' && providersState.gemini?.connected) return 'gemini';
+  if (voiceState.groq_connected) return 'groq';
+  if (providersState.gemini?.connected) return 'gemini';
+  return 'windows';
+}
+
+function stopWinDictateVisual() {
+  if (winDictateTimer) { clearTimeout(winDictateTimer); winDictateTimer = 0; }
+  voiceBtn.classList.remove('recording');
+  voiceBtn.setAttribute('aria-pressed', 'false');
+  voiceBtn.replaceChildren(searchIcon('mic', 17));
+}
+
+function stopVoice(forceStopTracks = false) {
+  recording = false;
+  stopWinDictateVisual();
+  inputEl.hidden = false;
+  composerWave.hidden = true;
+  try { recognition?.stop(); } catch {}
+  const recorderActive = !!(mediaRecorder && mediaRecorder.state !== 'inactive');
+  try { if (recorderActive) mediaRecorder.stop(); } catch {}
+  if (mediaStream && (forceStopTracks || !recorderActive)) {
+    mediaStream.getTracks().forEach(t => t.stop());
+    mediaStream = null;
+  }
+}
+
+function startWindowsDictation() {
+  if (busy) return;
+  if (currentView !== 'chat') setView('chat');
+  inputEl.focus({ preventScroll: true });
+  try {
+    const end = inputEl.value.length;
+    inputEl.setSelectionRange(end, end);
+  } catch {}
+  if (winDictateTimer) clearTimeout(winDictateTimer);
+  voiceBtn.classList.add('recording');
+  voiceBtn.setAttribute('aria-pressed', 'true');
+  voiceBtn.replaceChildren(searchIcon('waveform', 17));
+  winDictateTimer = setTimeout(stopWinDictateVisual, 900);
+  setTimeout(() => run('win_dictate'), 30);
+}
+
+async function startVoiceViaProvider(provider) {
+  if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+    return startWindowsDictation();
+  }
+  try {
+    mediaStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+  } catch {
+    notice('Нет доступа к микрофону', 'Разреши микрофон в браузере или используй диктовку Windows (Win+H).', [
+      ['Win+H', startWindowsDictation, 'mic', true],
+    ]);
+    return;
+  }
+  audioChunks = [];
+  const mime = MediaRecorder.isTypeSupported('audio/webm;codecs=opus') ? 'audio/webm;codecs=opus' : 'audio/webm';
+  mediaRecorder = new MediaRecorder(mediaStream, { mimeType: mime });
+  mediaRecorder.ondataavailable = e => { if (e.data && e.data.size > 0) audioChunks.push(e.data); };
+  mediaRecorder.onstop = () => {
+    const blob = new Blob(audioChunks, { type: mime });
+    audioChunks = [];
+    if (mediaStream) { mediaStream.getTracks().forEach(t => t.stop()); mediaStream = null; }
+    if (!blob.size) return;
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      const dataUrl = String(reader.result || '');
+      const b64 = dataUrl.includes(',') ? dataUrl.split(',')[1] : '';
+      if (!b64) return;
+      run('transcribe', { provider, audio_b64: b64, mime: mime.split(';')[0] });
+    };
+    reader.readAsDataURL(blob);
+  };
+  recording = true;
+  voiceBtn.classList.add('recording');
+  voiceBtn.setAttribute('aria-pressed', 'true');
+  voiceBtn.replaceChildren(searchIcon('waveform', 17));
+  mediaRecorder.start(250);
+}
+
+function toggleVoice() {
+  if (recording) return stopVoice();
+  if (busy) return;
+  const vp = resolveVoiceProvider();
+  if (vp === 'windows') startWindowsDictation();
+  else startVoiceViaProvider(vp);
+}
+
+async function loadPrefs() {
+  try {
+    const p = await chrome.storage.local.get([
+      'activeProvider', 'modelsByProvider', 'effortByModel', 'themeMode', 'displayMode',
+      'autoSend', 'attachByDefault', 'voiceProvider', 'recentChats', 'model',
+      'hiddenModels', 'providersCache', 'voiceCache', 'activeSession',
+    ]);
+    if (p.displayMode && ['sidepanel', 'overlay', 'window'].includes(p.displayMode)) displayMode = p.displayMode;
+    if (p.voiceCache && typeof p.voiceCache === 'object') {
+      voiceState = { groq_connected: !!p.voiceCache.groq_connected, groq_hint: p.voiceCache.groq_hint || '' };
+    }
+    if (p.providersCache && typeof p.providersCache === 'object') {
+      for (const id of PROVIDERS) {
+        if (p.providersCache[id] && typeof p.providersCache[id] === 'object') {
+          providersState[id] = {
+            ...providersState[id],
+            connected: !!p.providersCache[id].connected,
+            hint: p.providersCache[id].hint || '',
+            models: Array.isArray(p.providersCache[id].models) ? p.providersCache[id].models : [],
+            scope: p.providersCache[id].scope || providersState[id].scope,
+            insecure_tls: !!p.providersCache[id].insecure_tls,
+            connection: '', // Always hydrated live from bridge
+          };
+        }
+      }
+    }
+    if (p.activeProvider && PROVIDERS.includes(p.activeProvider)) activeProvider = p.activeProvider;
+    if (p.modelsByProvider && typeof p.modelsByProvider === 'object') modelsByProvider = p.modelsByProvider;
+    if (!modelsByProvider.openai && p.model) modelsByProvider.openai = p.model;
+    if (p.effortByModel && typeof p.effortByModel === 'object') effortByModel = p.effortByModel;
+    if (p.themeMode && ['auto', 'dark', 'light'].includes(p.themeMode)) themeMode = p.themeMode;
+    if (typeof p.autoSend === 'boolean') autoSend = p.autoSend;
+    if (typeof p.attachByDefault === 'boolean') attachByDefault = p.attachByDefault;
+    if (['auto', 'windows', 'gemini', 'groq'].includes(p.voiceProvider)) voiceProvider = p.voiceProvider;
+    else voiceProvider = 'auto';
+    if (Array.isArray(p.recentChats)) recentChats = p.recentChats;
+    if (Array.isArray(p.hiddenModels)) hiddenModels = new Set(p.hiddenModels.filter(x => typeof x === 'string'));
+    if (panelMode !== 'search' && p.activeSession && Array.isArray(p.activeSession.history) && p.activeSession.history.length) {
+      currentChatId = p.activeSession.chatId || '';
+      history = [...p.activeSession.history];
+      renderSavedHistory(history);
+    }
+  } catch {}
+  attached = attachByDefault;
+  $('#pref-autosend').checked = autoSend;
+  $('#pref-context').checked = attachByDefault;
+  applyTheme();
+  applyWidthMenu();
+  updateProviderUi();
+  updateGroqUi();
+}
+
+async function init(msg) {
+  if (initialized || msg.type !== 'init') return;
+  initialized = true;
+  if (msg.hostKind) hostKind = msg.hostKind;
+  document.documentElement.dataset.host = hostKind;
+  $('#closeBtn').hidden = hostKind !== 'overlay';
+  panelMode = msg.mode || (msg.term ? 'search' : 'page');
+  searchTerm = msg.term || '';
+  searchEngine = msg.engine || 'yandex';
+  systemDark = !!msg.dark;
+  isWide = !!msg.wide;
+  pageResults = Array.isArray(msg.results) ? msg.results : [];
+  pageContext = msg.pageContext || null;
+  await loadPrefs();
+  if (panelMode === 'search' && searchTerm) { pending = searchTerm; addUserBubble(searchTerm, 0); }
+  updateAttachUi();
+  renderGreetingAndSuggestions();
+  updateModelPill();
+  run('status', { provider: activeProvider });
+}
+
+function applyContextMsg(msg) {
+  if (!msg) return;
+  if (Number.isInteger(msg.tabId)) activeTabId = msg.tabId;
+  if (typeof msg.dark === 'boolean') systemDark = msg.dark;
+  if (msg.mode) panelMode = msg.mode;
+  if (typeof msg.term === 'string') searchTerm = msg.term;
+  if (msg.engine) searchEngine = msg.engine;
+  if (Array.isArray(msg.results)) pageResults = msg.results;
+  if ('pageContext' in msg) pageContext = msg.pageContext || null;
+  applyTheme();
+  updateAttachUi();
+  renderGreetingAndSuggestions();
+}
+
+function fetchContextViaWorker(tabId = null) {
+  try {
+    const payload = { type: 'glint-get-context' };
+    if (Number.isInteger(tabId)) payload.tabId = tabId;
+    chrome.runtime.sendMessage(payload, res => {
+      if (chrome.runtime.lastError || !res) return;
+      applyContextMsg(res);
+    });
+  } catch {}
+}
+
+async function connectToHost() {
+  const handleHostMsg = msg => {
+    if (!msg) return;
+    if (msg.type === 'init') {
+      if (msg.hostKind) hostKind = msg.hostKind;
+      init(msg);
+      syncGeneralTab();
+    } else if (msg.type === 'shown') {
+      systemDark = !!msg.dark;
+      if (Array.isArray(msg.results)) pageResults = msg.results;
+      if (msg.pageContext) pageContext = msg.pageContext;
+      applyTheme(); updateAttachUi(); renderGreetingAndSuggestions();
+      try { source?.postMessage({ type: 'getContext' }); } catch {}
+    } else if (msg.type === 'context') {
+      applyContextMsg(msg);
+    } else if (msg.type === 'runSearch' && msg.term) {
+      setView('chat');
+      attached = true;
+      panelMode = 'search';
+      searchTerm = msg.term;
+      searchEngine = msg.engine || 'google';
+      pageResults = Array.isArray(msg.results) ? msg.results : [];
+      if (typeof msg.dark === 'boolean') systemDark = msg.dark;
+      applyTheme();
+      updateAttachUi();
+      renderGreetingAndSuggestions();
+      if (autoSend && anyConnected() && !busy && !pending) {
+        pending = msg.term;
+        addUserBubble(msg.term, history.length);
+        ask();
+      } else {
+        inputEl.value = msg.term;
+        resizeInput();
+        syncControls();
+        inputEl.focus({ preventScroll: true });
+      }
+    } else if (msg.type === 'closeSelf') {
+      window.close();
+    } else if (msg.type === 'tabsList') {
+      renderTabsPicker(msg.tabs);
+    } else if (msg.type === 'screenshotCaptured' && msg.dataUrl) {
+      addImages([msg.dataUrl]);
+    } else if (msg.type === 'screenshotError' && msg.reason) {
+      notice('Скриншот недоступен', msg.reason);
+    } else if (msg.type === 'widthChanged') { isWide = !!msg.wide; applyWidthMenu(); }
+  };
+
+  if (window.top !== window && /^#[a-f0-9-]{36}$/.test(location.hash)) {
+    hostKind = 'overlay';
+    document.documentElement.dataset.host = hostKind;
+    $('#closeBtn').hidden = false;
+    const tab = await chrome.runtime.sendMessage({ type: 'owner' });
+    if (!Number.isInteger(tab)) return;
+    source = chrome.tabs.connect(tab, { name: 'panel/' + location.hash.slice(1), frameId: 0 });
+    source.onMessage.addListener(handleHostMsg);
+    source.onDisconnect.addListener(() => { void chrome.runtime.lastError; disconnect(); initialized = false; document.body.replaceChildren(); });
+    return;
+  }
+
+  // Standalone mode: native chrome.sidePanel or floating dock popup window
+  hostKind = location.hash === '#window' ? 'window' : 'sidepanel';
+  document.documentElement.dataset.host = hostKind;
+  $('#closeBtn').hidden = true;
+
+  function connectStandalonePort() {
+    if (unloading) return;
+    try {
+      const p = chrome.runtime.connect({ name: 'standalone-panel:' + hostKind });
+      source = p;
+      p.onMessage.addListener(handleHostMsg);
+      p.onDisconnect.addListener(() => {
+        void chrome.runtime.lastError;
+        if (source === p) source = null;
+        if (!unloading) setTimeout(connectStandalonePort, 1000);
+      });
+    } catch {
+      if (!unloading) setTimeout(connectStandalonePort, 1500);
+    }
+  }
+  connectStandalonePort();
+
+  // Direct tab tracking inside extension page — works even after MV3 Service Worker sleeps!
+  chrome.runtime.onMessage.addListener(msg => {
+    if (msg?.type === 'glint-close-sidepanel' && hostKind === 'sidepanel') window.close();
+  });
+  chrome.tabs?.onActivated?.addListener(({ tabId }) => {
+    fetchContextViaWorker(tabId);
+  });
+  chrome.tabs?.onUpdated?.addListener((tabId, changeInfo, tab) => {
+    if (!tab?.active) return;
+    if (changeInfo.status === 'complete' || changeInfo.url || changeInfo.title) {
+      if (tabSyncTimer) clearTimeout(tabSyncTimer);
+      tabSyncTimer = setTimeout(() => { tabSyncTimer = 0; fetchContextViaWorker(tabId); }, 220);
+    }
+  });
+
+  // Resilience: if service worker takes >500ms to reply with init, boot locally and fetch active tab context.
+  setTimeout(() => {
+    if (!initialized) {
+      init({
+        type: 'init',
+        mode: 'page',
+        dark: matchMedia('(prefers-color-scheme: dark)').matches,
+        hostKind,
+      });
+      fetchContextViaWorker();
+    }
+  }, 500);
+}
+
+// Event wiring
+backBtn.addEventListener('click', () => setView('chat'));
+newChatTopBtn.addEventListener('click', newChat);
+$('#closeBtn').addEventListener('click', hidePanel);
+menuBtn.addEventListener('click', e => {
+  e.stopPropagation();
+  const open = topMenu.hidden; closePopovers(); topMenu.hidden = !open; menuBtn.setAttribute('aria-expanded', String(open));
+});
+$('#menuNewChat').addEventListener('click', newChat);
+$('#menuHistory').addEventListener('click', () => setView('history'));
+$('#menuSettings').addEventListener('click', () => setView('settings'));
+$('#menuTheme').addEventListener('click', () => {
+  const order = ['dark', 'light', 'auto'];
+  themeMode = order[(order.indexOf(themeMode) + 1) % order.length];
+  chrome.storage.local.set({ themeMode }).catch(() => {});
+  applyTheme();
+});
+$('#menuWidth').addEventListener('click', () => {
+  closePopovers();
+  if (hostKind === 'window') { try { source?.postMessage({ type: 'resizeWindow', wide: !isWide }); } catch {} }
+  else { try { source?.postMessage({ type: 'toggleWidth' }); } catch {} }
+});
+$('#clearHistoryBtn').addEventListener('click', () => { recentChats = []; chrome.storage.local.set({ recentChats: [] }).catch(() => {}); renderHistoryList(); });
+connectHintBtn.addEventListener('click', e => { e.stopPropagation(); openModelPopover('providers'); });
+
+plusBtn.addEventListener('click', e => {
+  e.stopPropagation();
+  const open = plusMenu.hidden; closePopovers(); plusMenu.hidden = !open; plusBtn.setAttribute('aria-expanded', String(open));
+});
+$('#plusPhoto').addEventListener('click', () => { closePopovers(); fileInput.click(); });
+fileInput.addEventListener('change', () => {
+  if (fileInput.files?.length) addMixedFiles([...fileInput.files]);
+  fileInput.value = '';
+});
+$('#plusScreenshot').addEventListener('click', async () => {
+  closePopovers();
+  // In standalone sidePanel/window mode, capture directly from the extension page first
+  if (hostKind !== 'overlay' && chrome.tabs?.captureVisibleTab) {
+    let activeWinId = null;
+    try {
+      const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+      if (tab?.windowId) activeWinId = tab.windowId;
+    } catch {}
+    for (const [wid, opt] of [[activeWinId, { format: 'jpeg', quality: 82 }], [null, { format: 'jpeg', quality: 82 }], [activeWinId, { format: 'png' }]]) {
+      if (wid === null && opt.format === 'png') continue;
+      try {
+        const dataUrl = await chrome.tabs.captureVisibleTab(wid, opt);
+        if (dataUrl) {
+          addImages([dataUrl]);
+          return;
+        }
+      } catch {}
+    }
+  }
+  chrome.runtime.sendMessage({ type: 'glint-capture-screenshot' }, res => {
+    const err = chrome.runtime.lastError;
+    if (!err && res?.dataUrl) addImages([res.dataUrl]);
+    else notice('Скриншот недоступен', res?.error || 'Не удалось снять скриншот текущей вкладки.');
+  });
+});
+$('#plusPickTab').addEventListener('click', e => {
+  e.stopPropagation();
+  closePopovers();
+  tabPickerPopover.hidden = false;
+  tabPickerSearch.value = '';
+  tabPickerList.replaceChildren(el('div', 'emptyHint', 'Загружаю вкладки…'));
+  chrome.runtime.sendMessage({ type: 'glint-list-tabs' }, res => {
+    if (!chrome.runtime.lastError && Array.isArray(res?.tabs)) {
+      renderTabsPicker(res.tabs);
+      return;
+    }
+    // Direct fallback via chrome.tabs API in standalone mode
+    if (chrome.tabs?.query) {
+      chrome.tabs.query({ lastFocusedWindow: true }).then(tabs => {
+        const clean = tabs
+          .filter(t => t.id && /^https?:\/\//i.test(t.url || ''))
+          .map(t => {
+            let domain = '';
+            try { domain = new URL(t.url).hostname.replace(/^www\./, ''); } catch {}
+            return { id: t.id, title: (t.title || domain || 'Вкладка').slice(0, 90), domain, url: t.url || '', active: !!t.active };
+          });
+        renderTabsPicker(clean);
+      }).catch(() => renderTabsPicker([]));
+    } else {
+      renderTabsPicker([]);
+    }
+  });
+  setTimeout(() => tabPickerSearch.focus(), 40);
+});
+tabPickerSearch.addEventListener('input', filterTabsPicker);
+$('#lightboxClose').addEventListener('click', closeLightbox);
+mediaLightbox.addEventListener('click', e => { if (e.target === mediaLightbox) closeLightbox(); });
+$('#plusCheaper').addEventListener('click', () => {
+  closePopovers();
+  if (!anyConnected()) { openModelPopover('providers'); return; }
+  attached = true;
+  updateAttachUi();
+  nextAskShopping = true;
+  inputEl.value = 'Найди этот товар дешевле, а ниже предложи равноценные альтернативы не хуже по характеристикам.';
+  submit();
+});
+$('#plusAttach').addEventListener('click', () => {
+  closePopovers();
+  attached = true;
+  if (hostKind === 'overlay') { try { source?.postMessage({ type: 'getContext' }); } catch {} }
+  else fetchContextViaWorker();
+  updateAttachUi();
+});
+$('#plusSettings').addEventListener('click', () => setView('settings'));
+
+inputEl.addEventListener('paste', e => {
+  const items = [...(e.clipboardData?.items || [])];
+  const imgFiles = items.filter(it => it.type.startsWith('image/')).map(it => it.getAsFile()).filter(Boolean);
+  if (imgFiles.length) {
+    e.preventDefault();
+    addImages(imgFiles);
+  }
+});
+composerCard.addEventListener('dragover', e => {
+  if ([...(e.dataTransfer?.types || [])].includes('Files')) { e.preventDefault(); composerCard.classList.add('dragOver'); }
+});
+composerCard.addEventListener('dragleave', () => composerCard.classList.remove('dragOver'));
+composerCard.addEventListener('drop', e => {
+  composerCard.classList.remove('dragOver');
+  const files = [...(e.dataTransfer?.files || [])];
+  if (files.length) { e.preventDefault(); addMixedFiles(files); }
+});
+
+modelPill.addEventListener('click', e => {
+  e.stopPropagation();
+  if (!modelPopover.hidden) return closePopovers();
+  openModelPopover();
+});
+$('#mpEffortBack').addEventListener('click', () => setPopoverPage('models'));
+$('#mpConnectBack').addEventListener('click', () => setPopoverPage(anyConnected() ? 'models' : 'providers'));
+$('#mpOpenSettings').addEventListener('click', () => setView('settings', 'providers'));
+mpHiddenInfo.addEventListener('click', () => setView('settings', 'models'));
+$$('#settingsTabs .m3-tab').forEach(btn => btn.addEventListener('click', () => setSettingsTab(btn.dataset.tab)));
+$('#modelsPresetTop3').addEventListener('click', () => applyModelsPreset('top3'));
+$('#modelsPresetAll').addEventListener('click', () => applyModelsPreset('all'));
+$('#modelsPresetActive').addEventListener('click', () => applyModelsPreset('active'));
+$$('#modeSegGroup .segBtn').forEach(btn => btn.addEventListener('click', () => {
+  displayMode = btn.dataset.modeVal;
+  chrome.storage.local.set({ displayMode }).catch(() => {});
+  try { chrome.runtime.sendMessage({ type: 'glint-switch-mode', mode: displayMode }).catch(() => {}); } catch {}
+  syncGeneralTab();
+}));
+$$('#themeSegGroup .segBtn').forEach(btn => btn.addEventListener('click', () => {
+  themeMode = btn.dataset.themeVal;
+  chrome.storage.local.set({ themeMode }).catch(() => {});
+  applyTheme();
+}));
+$$('#widthSegGroup .segBtn').forEach(btn => btn.addEventListener('click', () => {
+  const wantWide = btn.dataset.widthVal === 'wide';
+  if (wantWide !== isWide) {
+    if (hostKind === 'window') { try { source?.postMessage({ type: 'resizeWindow', wide: wantWide }); } catch {} }
+    else { try { source?.postMessage({ type: 'toggleWidth' }); } catch {} }
+  }
+}));
+$('#refreshModelsBtn').addEventListener('click', () => run('models', { provider: activeProvider }));
+$('#mpOpenaiOauthBtn').addEventListener('click', () => run('login', { provider: 'openai' }));
+$('#mpConnectSubmit').addEventListener('click', () => {
+  const key = $('#mpKeyInput').value.trim();
+  if (!key) return fail('auth_key');
+  if (connectTargetProvider === 'gigachat') {
+    run('connect', { provider: 'gigachat', auth_key: key, scope: $('#mpGigaScope').value, insecure_tls: $('#mpGigaInsecure').checked });
+  } else {
+    run('connect', { provider: connectTargetProvider, api_key: key });
+  }
+});
+
+// Settings forms
+$('#btn-openai-login').addEventListener('click', () => run('login', { provider: 'openai' }));
+$('#btn-openai-logout').addEventListener('click', () => run('logout', { provider: 'openai', connection: providersState.openai?.connection }));
+$('#btn-anthropic-connect').addEventListener('click', () => { const k = $('#input-anthropic-key').value.trim(); if (!k) return fail('auth_key'); run('connect', { provider: 'anthropic', api_key: k }); });
+$('#btn-anthropic-logout').addEventListener('click', () => run('logout', { provider: 'anthropic', connection: providersState.anthropic?.connection }));
+$('#btn-gemini-connect').addEventListener('click', () => { const k = $('#input-gemini-key').value.trim(); if (!k) return fail('auth_key'); run('connect', { provider: 'gemini', api_key: k }); });
+$('#btn-gemini-logout').addEventListener('click', () => run('logout', { provider: 'gemini', connection: providersState.gemini?.connection }));
+$('#btn-gigachat-connect').addEventListener('click', () => {
+  const k = $('#input-gigachat-key').value.trim();
+  if (!k) return fail('auth_key');
+  run('connect', { provider: 'gigachat', auth_key: k, scope: $('#input-gigachat-scope').value, insecure_tls: $('#input-gigachat-insecure').checked });
+});
+$('#btn-gigachat-logout').addEventListener('click', () => run('logout', { provider: 'gigachat', connection: providersState.gigachat?.connection }));
+
+$('#btn-groq-connect').addEventListener('click', () => {
+  const k = $('#input-groq-key').value.trim();
+  if (!k) { setGroqFeedback('Вставь ключ Groq (gsk_…).', 'error'); return; }
+  const btn = $('#btn-groq-connect');
+  btn.disabled = true;
+  btn.textContent = 'Проверяю…';
+  setGroqFeedback('Проверяю ключ на api.groq.com…');
+  run('voice_config', { action: 'connect_groq', api_key: k });
+});
+$('#btn-groq-disconnect').addEventListener('click', () => run('voice_config', { action: 'disconnect_groq' }));
+
+$('#pref-autosend').addEventListener('change', e => { autoSend = !!e.target.checked; chrome.storage.local.set({ autoSend }).catch(() => {}); });
+$('#pref-context').addEventListener('change', e => { attachByDefault = !!e.target.checked; attached = attachByDefault; chrome.storage.local.set({ attachByDefault }).catch(() => {}); updateAttachUi(); });
+
+voiceBtn.addEventListener('mousedown', e => e.preventDefault());
+voiceBtn.addEventListener('click', toggleVoice);
+sendBtn.addEventListener('click', submit);
+inputEl.addEventListener('input', () => { resizeInput(); syncControls(); });
+chatView.addEventListener('scroll', () => { scrollDownBtn.hidden = currentView !== 'chat' || isNearBottom(180); });
+scrollDownBtn.addEventListener('click', scrollBottom);
+
+document.addEventListener('click', e => {
+  if (!e.target.closest('.popover, #menuBtn, #plusBtn, #modelPill, #connectHintBtn')) closePopovers();
+});
+document.addEventListener('keydown', e => {
+  if (e.isComposing) return;
+  if (e.altKey && !e.ctrlKey && !e.metaKey && e.code === 'KeyG') { e.preventDefault(); hidePanel(); return; }
+  if (e.key === 'Escape') {
+    if (!mediaLightbox.hidden) closeLightbox();
+    else if (!modelPopover.hidden) {
+      if (!mpEffortPage.hidden) setPopoverPage('models');
+      else if (!mpConnectPage.hidden) setPopoverPage(anyConnected() ? 'models' : 'providers');
+      else closePopovers();
+    } else if (!topMenu.hidden || !plusMenu.hidden) closePopovers();
+    else if (currentView !== 'chat') setView('chat');
+    else if (busy === 'ask') stop();
+    else hidePanel();
+  } else if (e.key === 'Enter' && !e.shiftKey && e.target === inputEl) { e.preventDefault(); submit(); }
+  else if (e.key === 'ArrowUp' && e.target === inputEl && !inputEl.value && lastUserPrompt) { inputEl.value = lastUserPrompt; resizeInput(); syncControls(); }
+});
+
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area !== 'local') return;
+  if (changes.activeSession && !busy && panelMode !== 'search') {
+    const next = changes.activeSession.newValue;
+    if (next && Array.isArray(next.history)) {
+      const sameLen = next.history.length === history.length && next.chatId === currentChatId;
+      if (!sameLen) {
+        currentChatId = next.chatId || '';
+        history = [...next.history];
+        if (history.length) renderSavedHistory(history);
+        else { threadEl.replaceChildren(); homeHero.hidden = false; }
+        syncControls();
+      }
+    }
+  }
+  if (changes.recentChats && Array.isArray(changes.recentChats.newValue)) {
+    recentChats = changes.recentChats.newValue;
+    if (currentView === 'history') renderHistoryList();
+  }
+  if (changes.themeMode && changes.themeMode.newValue) {
+    themeMode = changes.themeMode.newValue;
+    applyTheme();
+  }
+});
+
+window.addEventListener('pagehide', () => { unloading = true; stopVoice(true); disconnect(); });
+applyTheme();
+applyWidthMenu();
+connectToHost().catch(() => setStatus(true, 'Обнови страницу и открой панель заново.'));
